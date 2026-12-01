@@ -1,0 +1,72 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { Hono } from "hono";
+import type { AppEnv, Deps } from "../http/context.js";
+import { mcpResourceUrl, resourceMetadataUrl } from "../oauth/mount.js";
+import { mcpContext, type McpContext } from "./context.js";
+import { registerResources } from "./resources.js";
+import { registerAppTools } from "./tools/apps.js";
+
+export const SERVER_INSTRUCTIONS = `App Toolchest hosts web apps (Vite + TypeScript + PocketBase) in containers. You write code in a local git clone; App Toolchest builds, runs and serves it.
+
+Workflow:
+1. apps_list to see apps you can use, or apps_create to make a new one.
+2. app_connect to get a clone command; clone, then read AGENTS.md in the clone (also available as a resource).
+3. Edit locally, commit, and \`git push toolchest main\`. Each push updates the app's preview URL.
+4. Check your work, then ship it to the live URL.
+
+Tools that take an "app" only work for apps this connection was granted.`;
+
+/** A fresh MCP server for one request (stateless), with tools bound to the caller's grants. */
+export function buildMcpServer(ctx: McpContext): McpServer {
+  const server = new McpServer(
+    { name: "app-toolchest", title: "App Toolchest", version: "0.1.0" },
+    { instructions: SERVER_INSTRUCTIONS, capabilities: { tools: {}, resources: {} } },
+  );
+  registerAppTools(server, ctx);
+  registerResources(server, ctx);
+  return server;
+}
+
+/** `/mcp`: bearer-token auth, then a stateless Streamable HTTP exchange. */
+export function mcpRoutes(deps: Deps): Hono<AppEnv> {
+  const routes = new Hono<AppEnv>();
+  const resource = mcpResourceUrl(deps.config).href;
+
+  routes.all("/mcp", async (c) => {
+    const header = c.req.header("authorization") ?? "";
+    const token = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
+    const challenge = (error?: string) =>
+      `Bearer${error ? ` error="${error}",` : ""} resource_metadata="${resourceMetadataUrl(deps.config)}"`;
+    if (!token) {
+      return c.json({ error: "unauthorized", error_description: "Authorization required" }, 401, {
+        "WWW-Authenticate": challenge(),
+      });
+    }
+    let auth;
+    try {
+      auth = await deps.oauth.verifyAccessToken(token);
+    } catch {
+      return c.json({ error: "invalid_token", error_description: "Invalid or expired access token" }, 401, {
+        "WWW-Authenticate": challenge("invalid_token"),
+      });
+    }
+    if (auth.resource && auth.resource.href.replace(/\/$/, "") !== resource.replace(/\/$/, "")) {
+      return c.json({ error: "invalid_token", error_description: "Token was issued for another resource" }, 401, {
+        "WWW-Authenticate": challenge("invalid_token"),
+      });
+    }
+
+    const server = buildMcpServer(mcpContext(deps, auth.clientId));
+    // No sessionIdGenerator: stateless mode, one server per request.
+    const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+    await server.connect(transport);
+    try {
+      return await transport.handleRequest(c.req.raw, { authInfo: auth });
+    } finally {
+      void server.close();
+    }
+  });
+
+  return routes;
+}

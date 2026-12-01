@@ -10,8 +10,11 @@ import { AppService } from "../apps/service.js";
 import { FailureLimiter } from "../auth/rate-limit.js";
 import { loadConfig, type Config } from "../config.js";
 import { openDb } from "../db/index.js";
+import { apps as appsTable } from "../db/schema.js";
 import { PushHandler } from "../git/post-receive.js";
 import { RepoStore } from "../git/repos.js";
+import { mcpResourceUrl } from "../oauth/mount.js";
+import { OAuthProvider } from "../oauth/provider.js";
 import type { Deps } from "../http/context.js";
 import { createApp, startServer } from "../http/server.js";
 import { CaddyAdmin, renderHostCaddyfile } from "../routing/caddy.js";
@@ -55,7 +58,9 @@ export function makeDeps(env: Record<string, string> = {}): TestDeps {
   const runtime = createRuntime(config);
   const caddy = new CaddyAdmin(config);
   const repos = new RepoStore(config.dataDir);
-  const apps = new AppService({ config, db, secretKey, runtime, templates: new TemplateRegistry(), caddy, repos });
+  const templates = new TemplateRegistry();
+  const apps = new AppService({ config, db, secretKey, runtime, templates, caddy, repos });
+  const oauth = new OAuthProvider({ db, secretKey, resourceUrl: mcpResourceUrl(config), consentPath: "/oauth/consent" });
   const pushes = new PushHandler({ db, dataDir: config.dataDir, repos, apps });
   const locks = new AppLocks();
   const releases = new ReleaseService({ db, dataDir: config.dataDir, repos, apps, locks });
@@ -70,6 +75,8 @@ export function makeDeps(env: Record<string, string> = {}): TestDeps {
     pushes,
     releases,
     backups,
+    oauth,
+    templates,
     runtime,
     caddy,
   };
@@ -96,4 +103,54 @@ export async function startTestCaddy(config: Config, dir: string): Promise<{ sto
 export async function startManager(deps: Deps): Promise<{ url: string; server: Server }> {
   const server = await startServer(createApp(deps), deps);
   return { url: `http://${deps.config.listen}`, server };
+}
+
+/** Insert an app row without a container (for tests that only need the record). */
+export function insertAppRow(deps: Deps, name: string, status: "running" | "stopped" = "stopped"): void {
+  const base = 50000 + Math.floor(Math.random() * 10000) * 3;
+  deps.db
+    .insert(appsTable)
+    .values({
+      name,
+      status,
+      template: "web-pocketbase",
+      templateVersion: "1.0.0",
+      previewPort: base,
+      livePort: base + 1,
+      agentPort: base + 2,
+      agentTokenHash: "h",
+      agentTokenEnc: "e",
+      pbSuperuserEmail: "a@b.c",
+      pbSuperuserPasswordEnc: "e",
+    })
+    .run();
+}
+
+/**
+ * Register an OAuth client and get it an access token with the given grants,
+ * going through the provider's real authorize → approve → exchange path.
+ */
+export async function issueTestToken(
+  deps: Deps,
+  grants: { createApps?: boolean; apps?: string[] } = {},
+  name = "Test client",
+): Promise<{ clientId: string; accessToken: string; refreshToken: string }> {
+  const client = await deps.oauth.clientsStore.registerClient!({
+    client_id: `test-${Math.random().toString(36).slice(2)}`,
+    client_name: name,
+    redirect_uris: ["http://127.0.0.1:9/callback"],
+    token_endpoint_auth_method: "none",
+  } as never);
+  let location = "";
+  await deps.oauth.authorize(
+    client,
+    { codeChallenge: "unused-in-direct-exchange", redirectUri: "http://127.0.0.1:9/callback", resource: mcpResourceUrl(deps.config) },
+    { redirect: (_status: number, url: string) => (location = url) } as never,
+  );
+  const id = new URL(location, "http://x").searchParams.get("request")!;
+  const target = new URL(
+    deps.oauth.approve(id, { createApps: grants.createApps ?? false, apps: new Set(grants.apps ?? []) }),
+  );
+  const tokens = await deps.oauth.exchangeAuthorizationCode(client, target.searchParams.get("code")!);
+  return { clientId: client.client_id, accessToken: tokens.access_token, refreshToken: tokens.refresh_token! };
 }

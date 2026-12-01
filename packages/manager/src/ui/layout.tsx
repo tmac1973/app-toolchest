@@ -1,4 +1,5 @@
 import type { Child } from "hono/jsx";
+import { assetUrl } from "../http/routes/static.js";
 
 export interface LayoutProps {
   title: string;
@@ -16,14 +17,20 @@ export function Layout({ title, logoutCsrf, children }: LayoutProps) {
         <title>{`${title} · App Toolchest`}</title>
         {/* htmx would inject an inline <style>; the CSP forbids that, so app.css carries those rules. */}
         <meta name="htmx-config" content='{"includeIndicatorStyles":false}' />
-        <link rel="stylesheet" href="/static/app.css" />
-        <script src="/static/htmx.min.js" defer></script>
+        <link rel="stylesheet" href={assetUrl("app.css")} />
+        <script src={assetUrl("htmx.min.js")} defer></script>
       </head>
       <body>
         <header class="topbar">
           <a class="brand" href="/">
             App Toolchest
           </a>
+          {logoutCsrf !== undefined && (
+            <nav class="topnav">
+              <a href="/">Apps</a>
+              <a href="/connections">Connections</a>
+            </nav>
+          )}
           {logoutCsrf !== undefined && (
             <form method="post" action="/logout" class="logout">
               <input type="hidden" name="_csrf" value={logoutCsrf} />

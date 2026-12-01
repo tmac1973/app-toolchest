@@ -13,6 +13,8 @@ import type { Deps } from "./http/context.js";
 import { PushHandler } from "./git/post-receive.js";
 import { RepoStore } from "./git/repos.js";
 import { createApp, startServer } from "./http/server.js";
+import { mcpResourceUrl } from "./oauth/mount.js";
+import { OAuthProvider } from "./oauth/provider.js";
 import { CaddyAdmin } from "./routing/caddy.js";
 import { createRuntime } from "./runtime/index.js";
 import { TemplateRegistry } from "./templates/registry.js";
@@ -33,6 +35,7 @@ export async function main(): Promise<void> {
   const locks = new AppLocks();
   const releases = new ReleaseService({ db, dataDir: config.dataDir, repos, apps, locks });
   const backups = new BackupService({ db, apps, locks });
+  const oauth = new OAuthProvider({ db, secretKey, resourceUrl: mcpResourceUrl(config), consentPath: "/oauth/consent" });
 
   const deps: Deps = {
     config,
@@ -44,6 +47,8 @@ export async function main(): Promise<void> {
     pushes,
     releases,
     backups,
+    oauth,
+    templates,
   };
   const server = await startServer(createApp(deps), deps);
   console.info(`[manager] listening on http://${config.listen} (public URL ${config.publicUrl})`);

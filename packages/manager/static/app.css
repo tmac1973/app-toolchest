@@ -299,3 +299,42 @@ details summary {
   color: var(--muted);
   font-size: 0.9em;
 }
+
+.card.wide {
+  max-width: 560px;
+}
+
+fieldset {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin: 12px 0;
+}
+
+label.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 6px 0;
+}
+
+label.check input {
+  width: auto;
+  margin: 0;
+}
+
+.small {
+  font-size: 0.85em;
+}
+
+.topnav {
+  display: flex;
+  gap: 16px;
+  margin-left: 24px;
+  margin-right: auto;
+}
+
+.topnav a {
+  color: var(--text);
+  text-decoration: none;
+}
