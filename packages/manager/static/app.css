@@ -225,3 +225,48 @@ pre.detail {
   padding: 8px 12px;
   border-radius: 6px;
 }
+
+h3 {
+  font-size: 1rem;
+  margin: 20px 0 8px;
+}
+
+.inline-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.inline-row input {
+  margin-top: 0;
+  max-width: 260px;
+}
+
+.token-once {
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin: 12px 0;
+}
+
+.token-once pre,
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+ul.commits {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+ul.commits li {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.error-text {
+  color: var(--error-text);
+}

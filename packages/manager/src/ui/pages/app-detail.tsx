@@ -1,4 +1,6 @@
 import type { AppView } from "../../apps/service.js";
+import type { CommitInfo } from "../../git/repos.js";
+import type { GitTokenInfo } from "../../git/tokens.js";
 import { ErrorNote, Layout } from "../layout.js";
 import { StatusBadge } from "./apps.js";
 
@@ -32,7 +34,134 @@ function ActionButton({ app, action, label, csrf }: { app: AppView; action: stri
   );
 }
 
-export function AppDetailPage({ app, csrf, error }: { app: AppView; csrf: string; error?: string | undefined }) {
+export interface GitSection {
+  cloneUrl: string;
+  commits: CommitInfo[];
+  tokens: GitTokenInfo[];
+  /** A token just created; shown once. */
+  newToken?: string | undefined;
+  lastPush?: { action: string; detail: Record<string, unknown> | null; at: Date } | undefined;
+}
+
+/** A string field from audit detail, or a fallback. */
+function str(v: unknown, fallback = ""): string {
+  return typeof v === "string" ? v : fallback;
+}
+
+function fmt(d: Date | null): string {
+  return d ? d.toISOString().replace("T", " ").slice(0, 16) + " UTC" : "never";
+}
+
+function GitCard({ app, csrf, git }: { app: AppView; csrf: string; git: GitSection }) {
+  const live = git.tokens.filter((t) => !t.revokedAt);
+  const push = git.lastPush;
+  const pushFailed = push && push.action !== "git.push";
+  return (
+    <section class="card">
+      <h2>Git</h2>
+      <p class="muted">
+        Push to <code>main</code> to update the preview. Coding agents get their own token through MCP
+        (<code>app_connect</code>); personal tokens are for you.
+      </p>
+      <dl class="facts">
+        <dt>Clone URL</dt>
+        <dd>
+          <code>{git.cloneUrl}</code>
+        </dd>
+        <dt>Last push</dt>
+        <dd>
+          {push ? (
+            <span class={pushFailed ? "error-text" : ""}>
+              {fmt(push.at)} —{" "}
+              {pushFailed
+                ? `preview not updated: ${str(push.detail?.error, "unknown error")}`
+                : `preview at ${str(push.detail?.commit).slice(0, 12)}`}
+            </span>
+          ) : (
+            "no pushes yet"
+          )}
+        </dd>
+      </dl>
+
+      {git.newToken && (
+        <div class="token-once" role="status">
+          <p>
+            <strong>New token.</strong> Copy it now; it is not shown again.
+          </p>
+          <pre>{git.newToken}</pre>
+          <p class="muted">Clone with:</p>
+          <pre>{`git clone ${git.cloneUrl.replace("://", `://toolchest:${git.newToken}@`)}`}</pre>
+        </div>
+      )}
+
+      <h3>Tokens</h3>
+      {live.length === 0 ? (
+        <p class="muted">No active tokens.</p>
+      ) : (
+        <table class="apps">
+          <thead>
+            <tr>
+              <th>Token</th>
+              <th>Created</th>
+              <th>Last used</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {live.map((t) => (
+              <tr>
+                <td>{t.source === "personal" ? (t.label ?? "personal") : `agent (${t.clientId ?? "oauth"})`}</td>
+                <td>{fmt(t.createdAt)}</td>
+                <td>{fmt(t.lastUsedAt)}</td>
+                <td>
+                  <form method="post" action={`/apps/${app.name}/git-tokens/${t.id}/revoke`}>
+                    <input type="hidden" name="_csrf" value={csrf} />
+                    <button type="submit" class="link">
+                      Revoke
+                    </button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <form method="post" action={`/apps/${app.name}/git-tokens`} class="inline-row">
+        <input type="hidden" name="_csrf" value={csrf} />
+        <input name="label" placeholder="Label, e.g. laptop" maxlength={60} required />
+        <button type="submit" class="secondary">
+          Create personal token
+        </button>
+      </form>
+
+      <h3>Recent commits on main</h3>
+      <ul class="commits">
+        {git.commits.map((c) => (
+          <li>
+            <code>{c.sha.slice(0, 10)}</code> {c.subject}{" "}
+            <span class="muted">
+              — {c.author}, {fmt(c.date)}
+            </span>
+            {c.sha === app.previewCommit && <span class="badge">preview</span>}
+            {c.sha === app.liveCommit && <span class="badge badge-running">live</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function AppDetailPage({
+  app,
+  csrf,
+  error,
+  git,
+}: {
+  app: AppView;
+  csrf: string;
+  error?: string | undefined;
+  git?: GitSection | undefined;
+}) {
   const busy = app.status === "creating" || app.status === "deleting";
   return (
     <Layout title={app.name} logoutCsrf={csrf}>
@@ -80,6 +209,8 @@ export function AppDetailPage({ app, csrf, error }: { app: AppView; csrf: string
           </div>
         )}
       </section>
+
+      {git && !busy && <GitCard app={app} csrf={csrf} git={git} />}
 
       {!busy && (
         <section class="card danger">

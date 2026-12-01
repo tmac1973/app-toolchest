@@ -1,0 +1,65 @@
+import { join } from "node:path";
+import { audit } from "../audit.js";
+import type { Db } from "../db/index.js";
+import { appPaths } from "../apps/paths.js";
+import type { AppService } from "../apps/service.js";
+import { MAIN, type RepoStore } from "./repos.js";
+
+/** Index file for the preview checkout; outside `src` so the app never sees it. */
+export function previewIndexFile(dataDir: string, app: string): string {
+  return join(appPaths(dataDir, app).root, "index-src");
+}
+
+/**
+ * After a push: if `main` moved, check it out into the app's `src` and tell
+ * the agent to sync. Pushes to other branches change nothing. Runs one push
+ * at a time per app. Failures go to the audit log; the push itself already
+ * succeeded in git.
+ */
+export class PushHandler {
+  private readonly chains = new Map<string, Promise<void>>();
+
+  constructor(
+    private readonly d: { db: Db; dataDir: string; repos: RepoStore; apps: AppService },
+  ) {}
+
+  /** Fire-and-forget entry point for the git HTTP route. */
+  onPush = (app: string): void => {
+    void this.handle(app);
+  };
+
+  /** Queue a push for `app`; resolves when it has been processed. */
+  handle(app: string): Promise<void> {
+    const prev = this.chains.get(app) ?? Promise.resolve();
+    const next = prev.then(() => this.process(app)).catch((err: unknown) => {
+      audit(this.d.db, "system", "git.push_failed", app, { error: (err as Error).message });
+    });
+    this.chains.set(app, next);
+    void next.finally(() => {
+      if (this.chains.get(app) === next) this.chains.delete(app);
+    });
+    return next;
+  }
+
+  private async process(app: string): Promise<void> {
+    const view = this.d.apps.get(app);
+    if (!view || view.status === "deleting") return;
+    const sha = await this.d.repos.resolve(app, MAIN);
+    if (!sha || sha === view.previewCommit) return;
+
+    await this.d.repos.checkout(app, sha, appPaths(this.d.dataDir, app).src, previewIndexFile(this.d.dataDir, app));
+    this.d.apps.setPreviewCommit(app, sha);
+
+    if (view.status !== "running") {
+      // The agent's boot sync applies it on the next start.
+      audit(this.d.db, "system", "git.push", app, { commit: sha, sync: "deferred until the app starts" });
+      return;
+    }
+    try {
+      const jobId = await this.d.apps.agent(app).sync(sha);
+      audit(this.d.db, "system", "git.push", app, { commit: sha, syncJob: jobId });
+    } catch (err) {
+      audit(this.d.db, "system", "git.push_sync_failed", app, { commit: sha, error: (err as Error).message });
+    }
+  }
+}

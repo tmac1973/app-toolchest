@@ -3,6 +3,7 @@ import { getRequestListener } from "@hono/node-server";
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { listenAddress } from "../config.js";
+import { gitHttpRoutes } from "../git/http-backend.js";
 import type { AppEnv, Deps } from "./context.js";
 import { csrfMiddleware, sessionMiddleware } from "./middleware/session.js";
 import { appRoutes } from "./routes/apps.js";
@@ -33,6 +34,8 @@ export function createApp(deps: Deps): Hono<AppEnv> {
 
   app.get("/healthz", (c) => c.text("ok"));
   app.route("/", staticRoutes);
+  // Git uses token auth, not cookies: mount it before the session and CSRF middleware.
+  app.route("/", gitHttpRoutes({ repos: deps.repos, onPush: deps.pushes.onPush }));
 
   app.use(sessionMiddleware, csrfMiddleware);
   app.route("/", setupRoutes);

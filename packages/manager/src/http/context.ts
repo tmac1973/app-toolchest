@@ -5,6 +5,8 @@ import type { Session } from "../auth/session.js";
 import type { Config } from "../config.js";
 import type { SecretKey } from "../crypto.js";
 import type { Db } from "../db/index.js";
+import type { PushHandler } from "../git/post-receive.js";
+import type { RepoStore } from "../git/repos.js";
 
 /** Long-lived objects every route can reach. */
 export interface Deps {
@@ -13,6 +15,8 @@ export interface Deps {
   secretKey: SecretKey;
   loginLimiter: FailureLimiter;
   apps: AppService;
+  repos: RepoStore;
+  pushes: PushHandler;
 }
 
 /** Hono env for the manager app. */

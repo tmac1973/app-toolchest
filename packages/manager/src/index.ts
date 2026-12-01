@@ -7,6 +7,8 @@ import { ensureDataDir, loadConfig } from "./config.js";
 import { loadOrCreateSecretKey } from "./crypto.js";
 import { openDb } from "./db/index.js";
 import type { Deps } from "./http/context.js";
+import { PushHandler } from "./git/post-receive.js";
+import { RepoStore } from "./git/repos.js";
 import { createApp, startServer } from "./http/server.js";
 import { CaddyAdmin } from "./routing/caddy.js";
 import { createRuntime } from "./runtime/index.js";
@@ -22,9 +24,11 @@ export async function main(): Promise<void> {
   const runtime = createRuntime(config);
   const caddy = new CaddyAdmin(config);
   const templates = new TemplateRegistry();
-  const apps = new AppService({ config, db, secretKey, runtime, templates, caddy });
+  const repos = new RepoStore(config.dataDir);
+  const apps = new AppService({ config, db, secretKey, runtime, templates, caddy, repos });
+  const pushes = new PushHandler({ db, dataDir: config.dataDir, repos, apps });
 
-  const deps: Deps = { config, db, secretKey, loginLimiter: new FailureLimiter(), apps };
+  const deps: Deps = { config, db, secretKey, loginLimiter: new FailureLimiter(), apps, repos, pushes };
   const server = await startServer(createApp(deps), deps);
   console.info(`[manager] listening on http://${config.listen} (public URL ${config.publicUrl})`);
   console.info(`[manager] data dir ${config.dataDir}`);

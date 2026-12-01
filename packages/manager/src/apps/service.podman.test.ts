@@ -1,100 +1,41 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { loadConfig, type Config } from "../config.js";
-import { openDb } from "../db/index.js";
-import { CaddyAdmin, renderHostCaddyfile } from "../routing/caddy.js";
-import { createRuntime } from "../runtime/index.js";
-import { TemplateRegistry } from "../templates/registry.js";
+import type { Config } from "../config.js";
+import type { CaddyAdmin } from "../routing/caddy.js";
+import { freePort, makeDeps, startTestCaddy, type TestDeps } from "../testing/stack.test-helper.js";
 import { appPaths, containerName } from "./paths.js";
 import { reconcile } from "./reconcile.js";
-import { AppError, AppService } from "./service.js";
+import { AppError, type AppService } from "./service.js";
 
 const NAME = `t${process.pid}`;
 
-async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = createServer();
-    srv.once("error", reject);
-    srv.listen(0, "127.0.0.1", () => {
-      const port = (srv.address() as { port: number }).port;
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
-async function waitFor(what: string, fn: () => Promise<boolean>, timeoutMs = 30_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await fn().catch(() => false)) return;
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
-
 let root: string;
 let config: Config;
-let caddyProc: ChildProcess;
+let deps: TestDeps;
 let caddy: CaddyAdmin;
 let service: AppService;
-const runtime = createRuntime(loadConfig({ env: process.env, configFile: "/nonexistent.toml" }));
+let runtime: TestDeps["runtime"];
+let stopCaddy: () => void;
 
 const url = (host: string, path = "/") => `http://${host}.localhost:${config.caddyPort}${path}`;
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "tc-service-"));
-  const caddyPort = await freePort();
-  const adminPort = await freePort();
-  config = loadConfig({
-    env: {
-      ...process.env,
-      TC_DATA_DIR: join(root, "data"),
-      TC_CADDY_PORT: String(caddyPort),
-      TC_CADDY_ADMIN: `http://127.0.0.1:${adminPort}`,
-    },
-    configFile: "/nonexistent.toml",
+  deps = makeDeps({
+    TC_DATA_DIR: join(root, "data"),
+    TC_CADDY_PORT: String(await freePort()),
+    TC_CADDY_ADMIN: `http://127.0.0.1:${await freePort()}`,
   });
-  const caddyfile = join(root, "Caddyfile");
-  writeFileSync(caddyfile, renderHostCaddyfile(config, { persist: false }));
-  let caddyLog = "";
-  caddyProc = spawn("caddy", ["run", "--config", caddyfile, "--adapter", "caddyfile"], {
-    stdio: ["ignore", "ignore", "pipe"],
-  });
-  caddyProc.stderr?.on("data", (d: Buffer) => (caddyLog += d.toString()));
-  caddy = new CaddyAdmin(config);
-  let lastErr = "";
-  await waitFor(
-    "caddy admin",
-    async () => {
-      try {
-        return Array.isArray(await caddy.routeIds());
-      } catch (err) {
-        lastErr = (err as Error).message;
-        return false;
-      }
-    },
-    10_000,
-  ).catch((err: Error) => {
-    throw new Error(`${err.message}; last error: ${lastErr}\n--- caddy stderr ---\n${caddyLog.slice(-2000)}`);
-  });
-
-  service = new AppService({
-    config,
-    db: openDb(":memory:"),
-    secretKey: Buffer.alloc(32, 7),
-    runtime,
-    templates: new TemplateRegistry(),
-    caddy,
-  });
+  ({ config, caddy, apps: service, runtime } = deps);
+  ({ stop: stopCaddy } = await startTestCaddy(config, root));
 }, 30_000);
 
 afterAll(async () => {
   await runtime.remove(containerName(NAME));
   await runtime.close();
-  caddyProc?.kill("SIGTERM");
+  stopCaddy?.();
   if (root) rmSync(root, { recursive: true, force: true });
 });
 
@@ -140,10 +81,11 @@ describe("AppService with real Podman and Caddy", () => {
     expect((await fetch(url(`${NAME}-preview`))).status).toBe(200);
   }, 120_000);
 
-  it("deletes the container, directory, routes and row", async () => {
+  it("deletes the container, directory, repo, routes and row", async () => {
     await service.delete(NAME, "test");
     expect(await runtime.inspect(containerName(NAME))).toBeNull();
     expect(existsSync(appPaths(config.dataDir, NAME).root)).toBe(false);
+    expect(deps.repos.exists(NAME)).toBe(false);
     expect((await caddy.routeIds()).filter((id) => id.includes(NAME))).toEqual([]);
     expect(service.get(NAME)).toBeNull();
     const res = await fetch(url(NAME));

@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { isValidAppName, type agentApi } from "@toolchest/shared";
 import { eq } from "drizzle-orm";
 import { audit } from "../audit.js";
@@ -6,6 +6,8 @@ import type { Config } from "../config.js";
 import { open, randomToken, seal, sha256, type SecretKey } from "../crypto.js";
 import type { Db } from "../db/index.js";
 import { apps, type AppStatus } from "../db/schema.js";
+import { previewIndexFile } from "../git/post-receive.js";
+import type { RepoStore } from "../git/repos.js";
 import type { CaddyAdmin } from "../routing/caddy.js";
 import { APP_LABEL, type ContainerRuntime } from "../runtime/types.js";
 import { ensureImage, type TemplateRegistry } from "../templates/registry.js";
@@ -46,6 +48,7 @@ export interface AppServiceDeps {
   runtime: ContainerRuntime;
   templates: TemplateRegistry;
   caddy: CaddyAdmin;
+  repos: RepoStore;
 }
 
 type AppRow = typeof apps.$inferSelect;
@@ -171,6 +174,7 @@ export class AppService {
       console.warn(`[manager] could not remove routes for ${name}: ${(err as Error).message}`);
     });
     rmSync(appPaths(this.d.config.dataDir, name).root, { recursive: true, force: true });
+    this.d.repos.remove(name);
     this.d.db.delete(apps).where(eq(apps.name, name)).run();
     audit(this.d.db, actor, "app.delete", name);
   }
@@ -211,6 +215,10 @@ export class AppService {
     return { preview: `http://${name}-preview.${domain}${port}`, live: `http://${name}.${domain}${port}` };
   }
 
+  setPreviewCommit(name: string, commit: string): void {
+    this.d.db.update(apps).set({ previewCommit: commit }).where(eq(apps.name, name)).run();
+  }
+
   setStatus(name: string, status: AppStatus, detail: string | null): void {
     this.d.db.update(apps).set({ status, statusDetail: detail }).where(eq(apps.name, name)).run();
   }
@@ -220,8 +228,16 @@ export class AppService {
     const template = this.d.templates.get(row.template);
     const paths = appPaths(this.d.config.dataDir, name);
     for (const dir of [paths.src, paths.pbData, paths.live, paths.build]) mkdirSync(dir, { recursive: true });
-    // Phase 07 replaces this copy with a checkout of the app's git repo.
-    cpSync(template.starterDir, paths.src, { recursive: true });
+
+    // No app row existed before create(), so any repo here is a leftover from a crash.
+    this.d.repos.remove(name);
+    const seed = await this.d.repos.init(
+      name,
+      template.starterDir,
+      `chore: start from ${template.id} ${template.version}`,
+    );
+    await this.d.repos.checkout(name, seed, paths.src, previewIndexFile(this.d.config.dataDir, name));
+    this.setPreviewCommit(name, seed);
 
     await ensureImage(this.d.runtime, template);
     const cname = containerName(name);
