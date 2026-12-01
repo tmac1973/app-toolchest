@@ -13,9 +13,9 @@ This app is hosted by **App Toolchest**. You write code in your local clone and 
 
 1. Edit files locally. Commit.
 2. `git push toolchest main`. The push updates the **preview** in a few seconds.
-3. Call `app_sync_status` to confirm the push was applied. It shows `npm ci` and PocketBase errors.
-4. Check the result with `preview_screenshot` (what it looks like) or `preview_console` (errors only, cheaper).
-5. Read `app_logs` when something fails (`source`: `vite`, `pocketbase`, `job`).
+3. Call `app_sync_status` until `state` is `synced`. If it is `failed`, its `lastJob.logTail` shows the `npm ci` or PocketBase error.
+4. Read `app_logs` when something fails (`source`: `vite`, `pocketbase`, `job`).
+5. Check the schema with `pb_collections` and data with `pb_records`.
 6. Repeat until it works. Then call `app_promote` to publish to the **live** URL.
 
 Only `main` deploys. Pushes to other branches are stored but not run. Force-pushes to `main` are rejected: fix forward with a new commit, or `git revert`.
@@ -79,19 +79,20 @@ Keep `vite.config.ts`'s `server` block: the preview depends on it.
 
 ## Checking your work
 
-- `preview_screenshot` loads the preview in a real browser and returns an image plus console errors and failed requests. Pass `path` for other pages, `viewport: "mobile"` for phone size.
-- For interaction (games, forms), pass `actions`, e.g. `[{ "click": "#start" }, { "press": "ArrowLeft" }, { "wait": 500 }]`.
-- To stay logged in across calls, pass the same `session` name each time.
-- `pb_records` reads data (read-only) to confirm writes landed.
+- `npm run build` locally catches type errors before you push.
+- `app_sync_status` after each push; `app_logs` with `source: "vite"` shows dev-server compile errors.
+- `pb_collections` shows the schema PocketBase really has; `pb_migrations` shows which files were applied.
+- `pb_records` reads data (read-only, superuser) to confirm writes landed. `filter` and `sort` use PocketBase syntax.
 
 ## Shipping
 
 - `app_promote` backs up PocketBase data, runs `npm run build` on the commit, and switches the live site to it. If the build fails, live keeps the old version.
-- `app_rollback` switches live back to the previous promoted build. It does not change data.
-- `app_backup` takes a manual data backup. Restores are done by the owner in the App Toolchest UI.
+- `app_promotions` lists past promotions with their ids and status.
+- `app_rollback` switches live back to the previous promoted build (or `promotion_id`). It does not change data.
+- `app_backup` takes a manual data backup and `app_backups` lists them. Restores are done by the owner in the App Toolchest UI.
 
 ## Status and URLs
 
-- `app_status`: container, processes, preview commit, live commit.
-- `preview_url`: the preview and live URLs to share with the user.
+- `app_status`: container, processes, preview and live URLs, preview commit, live commit.
 - `app_restart`: restart `vite`, `pocketbase`, `caddy`, or `all` if something is stuck.
+- `app_exec`: run a shell command in the container (`cwd` defaults to `/app/src`). Last resort.

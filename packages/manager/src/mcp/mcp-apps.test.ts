@@ -52,7 +52,7 @@ describe("MCP server", () => {
     const { accessToken } = await issueTestToken(deps, { apps: ["alpha"] });
     const client = await connect(accessToken);
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["app_connect", "app_status", "apps_create", "apps_list"]);
+    expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(["app_connect", "app_status", "apps_create", "apps_list"]));
     expect(tools.every((t) => /^[a-zA-Z0-9_-]{1,64}$/.test(t.name))).toBe(true);
     expect(tools.find((t) => t.name === "apps_list")?.annotations?.readOnlyHint).toBe(true);
     expect(client.getInstructions()).toContain("git push toolchest main");

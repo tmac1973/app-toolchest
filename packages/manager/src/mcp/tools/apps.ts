@@ -5,9 +5,9 @@ import { createGitToken } from "../../git/tokens.js";
 import { addAppGrant } from "../../oauth/grants.js";
 import { requireApp, requireCreate, type McpContext } from "../context.js";
 import { defineTool } from "../tool.js";
+import { appArg } from "./runtime.js";
 
 const CREATE_WAIT_MS = 150_000;
-const appArg = z.string().describe("App name, as returned by apps_list or apps_create.");
 
 export function registerAppTools(server: McpServer, ctx: McpContext): void {
   const { apps, releases, config } = ctx.deps;

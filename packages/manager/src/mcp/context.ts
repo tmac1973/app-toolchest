@@ -1,3 +1,4 @@
+import type { AgentClient } from "../apps/agent-client.js";
 import type { Deps } from "../http/context.js";
 import { getGrants, type ClientGrants } from "../oauth/grants.js";
 
@@ -36,4 +37,17 @@ export function requireCreate(ctx: McpContext): void {
       "Forbidden: this connection may not create apps. Ask the owner to allow 'Create new apps' for this connection in App Toolchest under Connections.",
     );
   }
+}
+
+/** Grant check, then the agent of a running app. */
+export function runningAgent(ctx: McpContext, app: string): AgentClient {
+  requireApp(ctx, app);
+  const view = ctx.deps.apps.get(app);
+  if (!view) throw new ToolError(`App '${app}' no longer exists.`);
+  if (view.status !== "running") {
+    throw new ToolError(
+      `App '${app}' is ${view.status}${view.statusDetail ? ` (${view.statusDetail})` : ""}. The owner can start it in App Toolchest.`,
+    );
+  }
+  return ctx.deps.apps.agent(app);
 }

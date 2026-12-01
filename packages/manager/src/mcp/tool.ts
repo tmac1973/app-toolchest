@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import type { z } from "zod";
+import { AgentError } from "../apps/agent-client.js";
 import { AppError } from "../apps/service.js";
 import { audit } from "../audit.js";
 import { ToolError, type McpContext } from "./context.js";
@@ -37,7 +38,7 @@ export function defineTool<S extends z.ZodRawShape>(
         audit(ctx.deps.db, ctx.actor, `mcp.${name}`, app);
         return isToolResult(result) ? result : text(result);
       } catch (err) {
-        const expected = err instanceof ToolError || err instanceof AppError;
+        const expected = err instanceof ToolError || err instanceof AppError || err instanceof AgentError;
         const message = (err as Error).message;
         audit(ctx.deps.db, ctx.actor, `mcp.${name}`, app, { error: message });
         if (!expected) console.error(`[mcp] ${name} failed:`, err);

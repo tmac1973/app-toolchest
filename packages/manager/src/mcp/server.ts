@@ -6,6 +6,9 @@ import { mcpResourceUrl, resourceMetadataUrl } from "../oauth/mount.js";
 import { mcpContext, type McpContext } from "./context.js";
 import { registerResources } from "./resources.js";
 import { registerAppTools } from "./tools/apps.js";
+import { registerExecTools } from "./tools/exec.js";
+import { registerPocketBaseTools } from "./tools/pocketbase.js";
+import { registerRuntimeTools } from "./tools/runtime.js";
 
 export const SERVER_INSTRUCTIONS = `App Toolchest hosts web apps (Vite + TypeScript + PocketBase) in containers. You write code in a local git clone; App Toolchest builds, runs and serves it.
 
@@ -13,7 +16,11 @@ Workflow:
 1. apps_list to see apps you can use, or apps_create to make a new one.
 2. app_connect to get a clone command; clone, then read AGENTS.md in the clone (also available as a resource).
 3. Edit locally, commit, and \`git push toolchest main\`. Each push updates the app's preview URL.
-4. Check your work, then ship it to the live URL.
+4. After every push, call app_sync_status until state is "synced" (or read the failure and fix it). app_logs has details.
+5. Check the schema with pb_collections and data with pb_records.
+6. When it works, app_promote publishes main to the live URL. app_rollback undoes a bad promote.
+
+app_exec runs shell commands in the container; use it only when no other tool fits.
 
 Tools that take an "app" only work for apps this connection was granted.`;
 
@@ -24,6 +31,9 @@ export function buildMcpServer(ctx: McpContext): McpServer {
     { instructions: SERVER_INSTRUCTIONS, capabilities: { tools: {}, resources: {} } },
   );
   registerAppTools(server, ctx);
+  registerRuntimeTools(server, ctx);
+  registerPocketBaseTools(server, ctx);
+  registerExecTools(server, ctx);
   registerResources(server, ctx);
   return server;
 }

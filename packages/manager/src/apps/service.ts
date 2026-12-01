@@ -9,7 +9,7 @@ import { apps, type AppStatus } from "../db/schema.js";
 import { previewIndexFile } from "../git/post-receive.js";
 import type { RepoStore } from "../git/repos.js";
 import type { CaddyAdmin } from "../routing/caddy.js";
-import { APP_LABEL, type ContainerRuntime } from "../runtime/types.js";
+import { APP_LABEL, type ContainerRuntime, type ExecResult } from "../runtime/types.js";
 import { ensureImage, type TemplateRegistry } from "../templates/registry.js";
 import { AgentClient } from "./agent-client.js";
 import { appPaths, containerName } from "./paths.js";
@@ -157,6 +157,21 @@ export class AppService {
     this.setStatus(name, "stopped", null);
     audit(this.d.db, actor, "app.stop", name);
     return this.view(this.mustRow(name));
+  }
+
+  /**
+   * Run a shell command in a running app's container. `timeout` inside the
+   * container kills the command itself, not only our wait for it.
+   */
+  async exec(name: string, command: string, opts: { cwd?: string; timeoutSec: number }): Promise<ExecResult> {
+    const view = this.get(name);
+    if (!view) throw new AppError(404, `No app named "${name}".`);
+    if (view.status !== "running") throw new AppError(409, `App "${name}" is ${view.status}; start it first.`);
+    const cmd = ["timeout", "-k", "5", String(opts.timeoutSec), "sh", "-lc", command];
+    return this.d.runtime.exec(containerName(name), cmd, {
+      ...(opts.cwd ? { cwd: opts.cwd } : {}),
+      timeoutMs: (opts.timeoutSec + 15) * 1000,
+    });
   }
 
   async restart(name: string, actor: string): Promise<AppView> {
