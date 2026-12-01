@@ -1,0 +1,24 @@
+# In-container Caddy: serves the promoted (live) build on :8080 and
+# proxies PocketBase. The host Caddy routes <app>.localhost here.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:8080 {
+	@pocketbase path /api/* /_ /_/*
+	handle @pocketbase {
+		reverse_proxy 127.0.0.1:8090
+	}
+
+	handle {
+		root * /app/live/current
+		@promoted file /index.html
+		handle @promoted {
+			try_files {path} /index.html
+			file_server
+		}
+		respond "Not promoted yet. Build and promote the app to publish it here." 503
+	}
+}

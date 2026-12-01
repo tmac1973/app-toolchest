@@ -1,0 +1,9 @@
+{
+  "id": "web-pocketbase",
+  "version": "1.0.0",
+  "description": "Vite + TypeScript frontend with a PocketBase backend, served by Caddy.",
+  "image": "localhost/toolchest/web-pocketbase:1.0.0",
+  "ports": { "preview": 5173, "live": 8080, "agent": 7070 },
+  "mounts": { "src": "/app/src", "pb_data": "/app/pb_data", "live": "/app/live", "build": "/app/build" },
+  "resources": { "memoryMb": 1024, "cpus": 1 }
+}

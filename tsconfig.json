@@ -16,6 +16,7 @@
     "packages/*/src/**/*.tsx",
     "packages/*/*.config.ts",
     "scripts/**/*.ts",
-    "vitest.config.ts"
+    "vitest.config.ts",
+    "packages/*/scripts/**/*.ts"
   ]
 }

@@ -1,0 +1,37 @@
+# App Toolchest template: web-pocketbase
+# Node 26 (Vite dev server + builds), PocketBase (backend), Caddy (live site),
+# git, and the toolchest agent as the main process under tini.
+
+FROM docker.io/library/caddy:2.11.9 AS caddy
+
+FROM docker.io/library/node:26-bookworm-slim
+
+ARG TARGETARCH
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git tini ca-certificates unzip curl \
+ && rm -rf /var/lib/apt/lists/*
+
+# PocketBase 0.40.6, pinned by SHA-256 per architecture.
+RUN set -eu; \
+    case "$TARGETARCH" in \
+      amd64) sum=0e1f609158ed945f809f8a02ae012aa0427129c66ebb63c1aee76f2c0309373f ;; \
+      arm64) sum=d22c66ceb67ca92b7d767f36d826e848a276bcfa3c197ead20bf87c42208984f ;; \
+      *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    zip="pocketbase_0.40.6_linux_${TARGETARCH}.zip"; \
+    curl -fsSLo "/tmp/$zip" "https://github.com/pocketbase/pocketbase/releases/download/v0.40.6/$zip"; \
+    echo "$sum  /tmp/$zip" | sha256sum -c -; \
+    unzip -q "/tmp/$zip" pocketbase -d /usr/local/bin; \
+    rm "/tmp/$zip"; \
+    pocketbase --version
+
+COPY --from=caddy /usr/bin/caddy /usr/local/bin/caddy
+COPY Caddyfile /etc/caddy/Caddyfile
+COPY agent.mjs /opt/toolchest/agent.mjs
+
+LABEL io.toolchest.template="web-pocketbase" io.toolchest.template.version="1.0.0"
+
+WORKDIR /app/src
+EXPOSE 5173 8080 7070
+ENTRYPOINT ["tini", "--", "node", "/opt/toolchest/agent.mjs"]

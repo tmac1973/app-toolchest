@@ -34,6 +34,7 @@
   "scripts": {
     "dev": "tsx watch --conditions=source src/index.ts",
     "start": "node dist/index.js",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "build-template": "tsx --conditions=source scripts/build-template.ts"
   }
 }
