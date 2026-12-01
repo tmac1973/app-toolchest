@@ -1,0 +1,19 @@
+# App Toolchest manager (systemd user unit).
+# scripts/install.sh fills in the @...@ values and installs this as @NAME@.service.
+[Unit]
+Description=App Toolchest manager
+Requires=podman.socket
+Wants=@NAME@-caddy.service
+After=podman.socket @NAME@-caddy.service
+
+[Service]
+Type=simple
+Environment=TC_CONFIG=@CONFIG_FILE@
+ExecStart=@BIN_DIR@/toolchest-manager
+Restart=on-failure
+RestartSec=5
+# The manager stops its headless browser and closes the database on SIGTERM.
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target

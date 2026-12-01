@@ -1,0 +1,74 @@
+# Architecture
+
+App Toolchest has four moving parts: a manager, a host Caddy, one container per app, and a small agent inside each container. Your coding harness talks only to the manager, over MCP and git.
+
+```
+ ┌──────────────── host (your machine, rootless) ─────────────────────────────────┐
+ │                                                                                │
+ │  coding harness ──MCP (OAuth)──┐        browser ──────────────┐                │
+ │  local git clone ──git push────┤                              │                │
+ │                                ▼                              ▼                │
+ │                    ┌────────────────────┐        ┌──────────────────────────┐  │
+ │                    │ host Caddy :8080   │──────▶ │ manager 127.0.0.1:7700   │  │
+ │                    │ localhost → manager│        │  web UI (htmx)           │  │
+ │                    │ app.localhost      │        │  MCP server + OAuth 2.1  │  │
+ │                    │ app-preview.localhost       │  git smart HTTP server   │  │
+ │                    └─────────┬──────────┘        │  SQLite (state, audit)   │  │
+ │                              │                   │  headless Chromium       │  │
+ │                              │                   └──────┬────────┬──────────┘  │
+ │               preview/live ports                Podman API     agent API       │
+ │                              ▼                          ▼        ▼             │
+ │   ┌─────────────── app container (tc-app-<name>) ─────────────────────────┐    │
+ │   │ tini → agent :7070 (control API, logs, jobs)                          │    │
+ │   │        ├─ Vite dev server :5173  ── preview (from /app/src)           │    │
+ │   │        ├─ PocketBase 127.0.0.1:8090 (pb_data, migrations, hooks)      │    │
+ │   │        └─ Caddy :8080 ── live (static build in /app/live + /api → PB) │    │
+ │   └───────────────────────────────────────────────────────────────────────┘    │
+ └────────────────────────────────────────────────────────────────────────────────┘
+```
+
+## Manager
+
+`packages/manager`. A single Node.js process that owns all state:
+
+- **Web UI.** Server-rendered pages with htmx: create, start, stop and delete apps; promote and roll back; backups and restore; git tokens; MCP connections and their grants; live logs; and a web terminal as a last resort.
+- **MCP server.** Stateless Streamable HTTP at `/mcp`, guarded by OAuth 2.1 (PKCE, dynamic client registration). Each connection has grants: "create apps" and a list of apps. Tools that take an app check the grant first. Every tool call is written to the audit log.
+- **Git server.** Smart HTTP at `/git/<app>.git`, with per-app tokens. A push to `main` triggers a sync of the preview.
+- **Releases.** Promote backs up PocketBase, builds the commit (`npm run build`) in a separate directory, and only switches live if the build passes. The newest five builds are kept for rollback.
+- **Headless browser.** Playwright Chromium for `preview_screenshot` and `preview_console`. Pages may only navigate within the app's own preview and live hosts.
+- **SQLite.** Apps, ports, tokens, OAuth clients and grants, promotions, backups and the audit log, through Drizzle.
+- **Reconcile.** On start, containers that should run are started and Caddy's routes are re-synced, so a reboot or a Caddy restart heals itself.
+
+The manager talks to Podman through its REST API socket (`$XDG_RUNTIME_DIR/podman/podman.sock`) and to Caddy through its admin API.
+
+## Host Caddy
+
+One Caddy for the whole host, started from a generated Caddyfile and changed at runtime through the admin API. It routes `localhost` to the manager and `<app>.localhost` / `<app>-preview.localhost` to each app's live and preview ports. Without a LAN host it listens on loopback only.
+
+## App containers
+
+Built from a template. The MVP has one, `web-pocketbase`: Vite + TypeScript on the front, PocketBase for auth and data, Caddy for the live site. Each container gets three host ports on `127.0.0.1` (preview, live, agent) from the configured range, and bind mounts for the source, PocketBase data, live build and build cache under `<dataDir>/apps/<name>/`.
+
+## Agent
+
+`packages/agent`, bundled into the image as one file. It supervises Vite, PocketBase and Caddy, keeps a ring buffer of their logs, and runs jobs (sync, build, activate, backup, restore) one at a time. The manager calls it on its loopback port with a per-app token. The agent never talks to the outside.
+
+## The edit loop
+
+1. The harness calls `app_connect` and clones the app's repo with an app-scoped token.
+2. It edits locally and pushes to `main`.
+3. The manager's post-receive step tells the agent to sync: check out the commit into `/app/src`, run `npm ci` if the lockfile changed, and restart PocketBase if migrations or hooks changed (PocketBase applies new migrations as it starts). Vite hot-reloads the rest.
+4. The harness polls `app_sync_status`, then looks with `preview_screenshot` and `preview_console`.
+5. `app_promote` builds and publishes to the live URL.
+
+## Packages
+
+| Path | What |
+| --- | --- |
+| `packages/shared` | Zod schemas for the agent API, app name rules |
+| `packages/manager` | the manager |
+| `packages/agent` | the in-container agent |
+| `templates/web-pocketbase` | the template's image (`image/`) and starter repo (`starter/`, including `AGENTS.md`) |
+| `deploy/` | the host Caddyfile and systemd unit templates |
+| `scripts/` | install and uninstall |
+| `acceptance/` | the MVP acceptance runs and `check-audit.ts` |

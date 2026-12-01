@@ -351,6 +351,14 @@ describe("AGENTS.md", () => {
     expect(mentioned.filter((n) => !names.has(n))).toEqual([]);
   });
 
+  it("mentions every tool an agent uses after cloning", async () => {
+    const { tools } = await client.listTools();
+    // Used before AGENTS.md exists in the clone; the server instructions cover them.
+    const beforeClone = new Set(["apps_create", "apps_list", "app_connect"]);
+    const missing = tools.map((t) => t.name).filter((n) => !beforeClone.has(n) && !agentsMd.includes(`\`${n}\``));
+    expect(missing).toEqual([]);
+  });
+
   it("shows the same notes migration as pb_migration_example", () => {
     expect(agentsMd).toContain(MIGRATION_EXAMPLES.create_collection.code.trimEnd());
   });

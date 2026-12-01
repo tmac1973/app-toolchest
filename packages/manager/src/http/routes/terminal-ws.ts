@@ -50,9 +50,18 @@ export function terminalWsRoutes(upgradeWebSocket: UpgradeWebSocket): Hono<AppEn
       const startedAt = Date.now();
       let term: Terminal | undefined;
       let ended = false;
-      /** Keystrokes and the latest size that arrive before the shell is ready. */
-      let pending: Buffer[] = [];
-      let size: { cols: number; rows: number } | undefined;
+      /**
+       * Every resize and keystroke runs in order, after the shell is ready.
+       * A resize is an API call, so without the queue the next command could
+       * run before the new size applies.
+       */
+      let queue: Promise<Terminal | undefined> = Promise.resolve(undefined);
+      const enqueue = (op: (t: Terminal) => Promise<void> | void) => {
+        queue = queue.then(async (t) => {
+          if (t && !ended) await op(t);
+          return t;
+        });
+      };
 
       const end = (ws: WSContext | undefined, reason: string) => {
         if (ended) return;
@@ -65,23 +74,25 @@ export function terminalWsRoutes(upgradeWebSocket: UpgradeWebSocket): Hono<AppEn
       return {
         onOpen: (_evt, ws) => {
           audit(db, "admin", "terminal.open", name);
-          apps.openTerminal(name).then(
+          queue = apps.openTerminal(name).then(
             (t) => {
-              if (ended) return void t.close();
+              if (ended) {
+                void t.close();
+                return undefined;
+              }
               term = t;
               t.stream.on("data", (chunk: Buffer) => {
                 if (ws.readyState === 1) ws.send(new Uint8Array(chunk));
               });
               t.stream.on("error", () => end(ws, "stream error"));
               t.stream.on("close", () => end(ws, "shell exited"));
-              if (size) void t.resize(size.cols, size.rows).catch(() => undefined);
-              for (const b of pending) t.stream.write(b);
-              pending = [];
+              return t;
             },
             (err: unknown) => {
               const msg = err instanceof AppError ? err.message : `could not start shell: ${(err as Error).message}`;
               ws.send(new TextEncoder().encode(`\r\n${msg}\r\n`));
               end(ws, "start failed");
+              return undefined;
             },
           );
         },
@@ -96,13 +107,14 @@ export function terminalWsRoutes(upgradeWebSocket: UpgradeWebSocket): Hono<AppEn
             }
             const ctl = Control.safeParse(parsed);
             if (!ctl.success) return;
-            size = { cols: ctl.data.cols, rows: ctl.data.rows };
-            if (term) void term.resize(size.cols, size.rows).catch(() => undefined);
+            const { cols, rows } = ctl.data;
+            enqueue((t) => t.resize(cols, rows).catch(() => undefined));
             return;
           }
           const bytes = Buffer.from(data as ArrayBuffer);
-          if (term) term.stream.write(bytes);
-          else pending.push(bytes);
+          enqueue((t) => {
+            t.stream.write(bytes);
+          });
         },
         onClose: () => end(undefined, "client closed"),
         onError: () => end(undefined, "socket error"),

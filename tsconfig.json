@@ -17,6 +17,7 @@
     "packages/*/*.config.ts",
     "scripts/**/*.ts",
     "vitest.config.ts",
-    "packages/*/scripts/**/*.ts"
+    "packages/*/scripts/**/*.ts",
+    "acceptance/**/*.ts"
   ]
 }

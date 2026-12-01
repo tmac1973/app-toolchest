@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { audit } from "../../audit.js";
 import { requireApp, type McpContext } from "../context.js";
 import { truncateTail } from "../format.js";
 import { defineTool } from "../tool.js";
@@ -27,6 +28,8 @@ export function registerExecTools(server: McpServer, ctx: McpContext): void {
     async ({ app, command, cwd, timeout_sec }) => {
       requireApp(ctx, app);
       const r = await ctx.deps.apps.exec(app, command, { cwd, timeoutSec: timeout_sec });
+      // Kept apart from the generic mcp.app_exec record so reviews can see what ran.
+      audit(ctx.deps.db, ctx.actor, "app.exec", app, { command: command.slice(0, 1000), cwd, exitCode: r.exitCode });
       return {
         exitCode: r.exitCode,
         ...(r.exitCode === 124 ? { note: `Killed after ${timeout_sec} s (timeout).` } : {}),

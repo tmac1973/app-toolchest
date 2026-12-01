@@ -205,6 +205,12 @@ dl.facts dd {
 .actions {
   display: flex;
   gap: 8px;
+  align-items: center;
+}
+
+/* Without this, the line box around each form's button adds space below it. */
+.actions form {
+  display: flex;
 }
 
 button.secondary {
@@ -346,7 +352,9 @@ a.button {
   border-radius: 6px;
   color: var(--accent);
   text-decoration: none;
-  font-size: 0.95rem;
+  font: inherit;
+  font-weight: 600;
+  line-height: normal;
 }
 
 .log-view {

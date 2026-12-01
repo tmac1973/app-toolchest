@@ -12,6 +12,7 @@ import { gitEnv } from "../git/git.js";
 import { freePort, issueTestToken, makeDeps, startManager, startTestCaddy, type TestDeps } from "../testing/stack.test-helper.js";
 
 const NAME = `m${process.pid}`;
+const OTHER = `n${process.pid}`;
 let root: string;
 let deps: TestDeps;
 let server: Server;
@@ -43,6 +44,7 @@ afterAll(async () => {
   await client?.close();
   server?.close();
   await deps.runtime.remove(containerName(NAME));
+  await deps.runtime.remove(containerName(OTHER));
   await deps.runtime.close();
   stopCaddy?.();
   rmSync(root, { recursive: true, force: true });
@@ -65,4 +67,43 @@ it("apps_create provisions an app, grants it, and app_connect's clone command wo
   expect(existsSync(join(work, NAME, "AGENTS.md"))).toBe(true);
   const { stdout } = await promisify(execFile)("git", ["remote"], { cwd: join(work, NAME), env: gitEnv() });
   expect(stdout.trim()).toBe("toolchest");
+}, 240_000);
+
+it("keeps a client granted one app out of every other app, over MCP and git", async () => {
+  await client.callTool({ name: "apps_create", arguments: { name: OTHER } }, undefined, { timeout: 200_000 });
+  const { accessToken } = await issueTestToken(deps, { apps: [OTHER] }, "Only other");
+  const narrow = new Client({ name: "narrow", version: "1.0.0" });
+  await narrow.connect(
+    new StreamableHTTPClientTransport(new URL(`${deps.config.publicUrl}/mcp`), {
+      requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
+    }),
+  );
+  try {
+    const text = (r: unknown) => (r as { isError?: boolean; content: { text: string }[] });
+    const own = text(await narrow.callTool({ name: "app_status", arguments: { app: OTHER } }));
+    expect(own.isError).toBeFalsy();
+    for (const [name, args] of [
+      ["app_status", { app: NAME }],
+      ["app_logs", { app: NAME }],
+      ["app_connect", { app: NAME }],
+      ["preview_url", { app: NAME }],
+      ["apps_create", { name: "sneaky" }],
+    ] as const) {
+      const r = text(await narrow.callTool({ name, arguments: args }));
+      expect(r.isError, name).toBe(true);
+    }
+    const listed = text(await narrow.callTool({ name: "apps_list", arguments: {} })).content[0]!.text;
+    expect(listed).toContain(OTHER);
+    expect(listed).not.toContain(NAME);
+
+    // The narrow client's git token clones its own app but not the other one.
+    const conn = json(await narrow.callTool({ name: "app_connect", arguments: { app: OTHER } }));
+    const ownUrl = /clone -o toolchest (\S+)/.exec(conn.clone_command!)![1]!;
+    const otherUrl = ownUrl.replace(`/${OTHER}.git`, `/${NAME}.git`);
+    const run = promisify(execFile);
+    await run("git", ["ls-remote", ownUrl], { env: gitEnv() });
+    await expect(run("git", ["ls-remote", otherUrl], { env: gitEnv() })).rejects.toThrow(/40[13]|Authentication failed|denied/i);
+  } finally {
+    await narrow.close();
+  }
 }, 240_000);

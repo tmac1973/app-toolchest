@@ -1,5 +1,55 @@
 # App Toolchest
 
-App Toolchest is a self-hosted service that runs web apps in containers built from opinionated templates, and exposes an MCP server so your own AI coding harness can create, build, preview and ship those apps without you ever managing the containers yourself. See [the project overview](plan/app-toolchest/overview.md) for goals and design.
+App Toolchest is a self-hosted home for small web apps that your AI coding agent builds. You run it on your own Linux machine. Your agent (Claude Code, or any MCP client) creates an app, clones it, pushes code, checks the preview in a real headless browser and promotes it to a live URL, all through MCP tools and plain `git push`. Each app runs in its own rootless Podman container, so you never have to set up or babysit a dev environment.
 
-Licensed under the [GNU AGPL v3](LICENSE).
+The MVP ships one opinionated template: **Vite + TypeScript** on the front, **PocketBase** for auth and data, and **Caddy** serving the live build.
+
+## What you get
+
+- **A manager UI** at `http://localhost:8080` to create, start, stop and delete apps, promote and roll back, take and restore backups, and manage who can connect.
+- **An MCP server** with OAuth 2.1 and per-app grants. A connection only sees the apps you approve.
+- **A git remote per app.** Every push to `main` updates the app's preview at `http://<app>-preview.localhost:8080`.
+- **Preview and live.** `app_promote` backs up the data, builds the commit and switches `http://<app>.localhost:8080` only if the build passes. `app_rollback` puts the previous build back.
+- **Tools that let the agent see its work:** screenshots and console errors from headless Chromium, logs from every process, PocketBase schema and records.
+- **An escape hatch** (a web terminal and `app_exec`) for the rare case the typed tools don't cover. Both are audited.
+
+## Quick start
+
+You need Linux with systemd, Node.js 26, pnpm, rootless Podman, Caddy and git.
+
+```bash
+git clone https://github.com/<you>/app-toolchest.git ~/app-toolchest
+cd ~/app-toolchest
+scripts/install.sh
+```
+
+Open <http://localhost:8080/setup>, create the admin account, then connect Claude Code:
+
+```bash
+claude mcp add -s user --transport http toolchest http://localhost:8080/mcp
+```
+
+In Claude Code, run `/mcp`, authenticate **toolchest**, approve the connection in the browser, and ask for an app:
+
+> Create an app called `blockfall` with App Toolchest and build a small falling-blocks browser game with keyboard controls and a score. Check it with screenshots, then promote it to live.
+
+## Docs
+
+- [Installing](docs/install.md): prerequisites, configuration, updates, uninstall
+- [Connecting a coding harness](docs/connect-harness.md): Claude Code, other MCP clients, grants, auditing
+- [LAN access](docs/lan-access.md): reaching the UI and apps from other devices
+- [Architecture](docs/architecture.md): how the pieces fit together
+- [Acceptance runs](acceptance/): the end-to-end checks the MVP is held to
+
+## Development
+
+```bash
+pnpm install
+pnpm gate      # typecheck, lint, unit tests, build, Podman integration tests
+```
+
+The integration tests need rootless Podman, Caddy and git, and build the template image on first run.
+
+## License
+
+App Toolchest is free software, licensed under the [GNU Affero General Public License v3.0](LICENSE). If you run a modified version as a network service for others, the AGPL requires you to offer them its source.

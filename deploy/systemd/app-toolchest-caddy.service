@@ -1,0 +1,19 @@
+# Host Caddy for App Toolchest (systemd user unit).
+# scripts/install.sh fills in the @...@ values and installs this as @NAME@-caddy.service.
+# --resume starts from Caddy's autosaved config, so app routes the manager added
+# survive a Caddy restart. The manager also re-syncs all routes when it starts.
+[Unit]
+Description=App Toolchest host Caddy
+After=network.target
+
+[Service]
+Type=simple
+# Keep this Caddy's autosave and data apart from any other Caddy you run.
+Environment=XDG_CONFIG_HOME=@DATA_DIR@/caddy/config
+Environment=XDG_DATA_HOME=@DATA_DIR@/caddy/data
+ExecStart=@CADDY@ run --config @DATA_DIR@/Caddyfile --adapter caddyfile --resume
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

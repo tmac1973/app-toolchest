@@ -43,6 +43,7 @@
     "start": "node dist/index.js",
     "postinstall": "playwright install --only-shell chromium",
     "db:generate": "drizzle-kit generate",
-    "build-template": "tsx --conditions=source scripts/build-template.ts"
+    "build-template": "tsx --conditions=source scripts/build-template.ts",
+    "install-helper": "tsx --conditions=source scripts/install-helper.ts"
   }
 }

@@ -82,20 +82,23 @@ describe("web terminal", () => {
     async () => {
       expect(await shells()).toEqual([]);
       const t = await open();
-      t.ws.send(Buffer.from("echo $((6*7))\r"));
-      await t.waitFor("42");
+      try {
+        t.ws.send(Buffer.from("echo $((6*7))\r"));
+        await t.waitFor("42");
 
-      t.ws.send(JSON.stringify({ type: "resize", cols: 100, rows: 30 }));
-      t.ws.send(Buffer.from("stty size; pwd; echo TERM=$TERM\r"));
-      await t.waitFor("30 100");
-      await t.waitFor("/app/src");
-      await t.waitFor("TERM=xterm-256color");
-      expect(await shells()).toHaveLength(1);
+        t.ws.send(JSON.stringify({ type: "resize", cols: 100, rows: 30 }));
+        t.ws.send(Buffer.from("stty size; pwd; echo TERM=$TERM\r"));
+        await t.waitFor("30 100");
+        await t.waitFor("/app/src");
+        await t.waitFor("TERM=xterm-256color");
+        expect(await shells()).toHaveLength(1);
 
-      // A running foreground job must not keep the shell alive either.
-      t.ws.send(Buffer.from("sleep 600\r"));
-      await new Promise((r) => setTimeout(r, 300));
-      t.ws.close();
+        // A running foreground job must not keep the shell alive either.
+        t.ws.send(Buffer.from("sleep 600\r"));
+        await new Promise((r) => setTimeout(r, 300));
+      } finally {
+        t.ws.close();
+      }
       await vi.waitFor(async () => expect(await shells()).toEqual([]), { timeout: 15_000, interval: 250 });
       const { stdout } = await run("podman", ["top", containerName(NAME), "args"]);
       expect(stdout).not.toContain("sleep 600");

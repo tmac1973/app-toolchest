@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "test": "vitest run --project unit",
     "test:podman": "vitest run --project podman",
-    "gate": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm test:podman"
+    "gate": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm test:podman",
+    "check-audit": "pnpm --filter @toolchest/manager exec tsx --conditions=source ../../acceptance/check-audit.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

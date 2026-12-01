@@ -124,6 +124,15 @@ describe("renderHostCaddyfile", () => {
     expect(renderHostCaddyfile(defaults)).toBe(file);
   });
 
+  it("listens on loopback only unless a LAN host is set", () => {
+    const local = renderHostCaddyfile(cfg());
+    expect(local).toContain("default_bind 127.0.0.1");
+    expect(local).toMatch(/servers 127\.0\.0\.1:\d+ \{/);
+    const lan = renderHostCaddyfile(cfg({ TC_LAN_HOST: "192.168.1.20" }));
+    expect(lan).not.toContain("default_bind");
+    expect(lan).toMatch(/servers :\d+ \{/);
+  });
+
   it("can turn off config persistence for tests", () => {
     const text = renderHostCaddyfile(cfg(), { persist: false });
     expect(text).toContain("persist_config off");
