@@ -5,6 +5,8 @@ import { reconcile } from "./apps/reconcile.js";
 import { ReleaseService } from "./apps/releases.js";
 import { AppService } from "./apps/service.js";
 import { FailureLimiter } from "./auth/rate-limit.js";
+import { BrowserPool } from "./browser/pool.js";
+import { SessionStore } from "./browser/sessions.js";
 import { deleteExpiredSessions } from "./auth/session.js";
 import { ensureDataDir, loadConfig } from "./config.js";
 import { loadOrCreateSecretKey } from "./crypto.js";
@@ -37,6 +39,7 @@ export async function main(): Promise<void> {
   const backups = new BackupService({ db, apps, locks });
   const oauth = new OAuthProvider({ db, secretKey, resourceUrl: mcpResourceUrl(config), consentPath: "/oauth/consent" });
 
+  const browser = new BrowserPool();
   const deps: Deps = {
     config,
     db,
@@ -49,6 +52,8 @@ export async function main(): Promise<void> {
     backups,
     oauth,
     templates,
+    browser,
+    browserSessions: new SessionStore(),
   };
   const server = await startServer(createApp(deps), deps);
   console.info(`[manager] listening on http://${config.listen} (public URL ${config.publicUrl})`);
@@ -63,6 +68,7 @@ export async function main(): Promise<void> {
     console.info(`[manager] ${signal} received, shutting down`);
     server.close(() => {
       void runtime.close();
+      void browser.close();
       db.$client.close();
       process.exit(0);
     });

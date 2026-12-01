@@ -14,8 +14,8 @@ This app is hosted by **App Toolchest**. You write code in your local clone and 
 1. Edit files locally. Commit.
 2. `git push toolchest main`. The push updates the **preview** in a few seconds.
 3. Call `app_sync_status` until `state` is `synced`. If it is `failed`, its `lastJob.logTail` shows the `npm ci` or PocketBase error.
-4. Read `app_logs` when something fails (`source`: `vite`, `pocketbase`, `job`).
-5. Check the schema with `pb_collections` and data with `pb_records`.
+4. Look at the result: `preview_console` (errors only, cheap) after each push, `preview_screenshot` when you need to see it.
+5. Read `app_logs` when something fails (`source`: `vite`, `pocketbase`, `job`).
 6. Repeat until it works. Then call `app_promote` to publish to the **live** URL.
 
 Only `main` deploys. Pushes to other branches are stored but not run. Force-pushes to `main` are rejected: fix forward with a new commit, or `git revert`.
@@ -80,9 +80,34 @@ Keep `vite.config.ts`'s `server` block: the preview depends on it.
 ## Checking your work
 
 - `npm run build` locally catches type errors before you push.
-- `app_sync_status` after each push; `app_logs` with `source: "vite"` shows dev-server compile errors.
+- `preview_console` loads the preview in a real browser and returns console messages, uncaught errors and failed requests. Use it after every push: it is cheap. `ok: true` means none of those.
+- `preview_screenshot` returns the same plus a PNG. Use it to check layout and visuals. Pass `path` for other pages, `viewport: "mobile"` for phone size (390 px), `full_page: true` for the whole scrollable page, `target: "live"` for the live site.
+- For interaction (games, forms), pass `actions`. They run after `wait_ms` (default 1000). Up to 20 steps: `click`, `fill` + `value`, `press`, `key_down`, `key_up`, `wait` (ms), `mouse_click` `[x, y]`.
+- To stay logged in across calls, pass the same `session` name each time (kept 30 minutes).
 - `pb_collections` shows the schema PocketBase really has; `pb_migrations` shows which files were applied.
 - `pb_records` reads data (read-only, superuser) to confirm writes landed. `filter` and `sort` use PocketBase syntax.
+
+Testing a keyboard game: start it, hold a key to move, then look.
+
+```json
+{ "app": "my-game", "actions": [
+  { "click": "#start" },
+  { "key_down": "ArrowRight" }, { "wait": 800 }, { "key_up": "ArrowRight" },
+  { "press": " " }, { "wait": 300 }
+] }
+```
+
+Logging in once, then checking a page as that user:
+
+```json
+{ "app": "my-app", "path": "/login", "session": "alice", "actions": [
+  { "fill": "input[name=email]", "value": "alice@example.com" },
+  { "fill": "input[name=password]", "value": "alice-pass-123" },
+  { "click": "button[type=submit]" }, { "wait": 1000 }
+] }
+```
+
+Then `{ "app": "my-app", "path": "/notes", "session": "alice" }` shows the page logged in.
 
 ## Shipping
 
@@ -94,5 +119,6 @@ Keep `vite.config.ts`'s `server` block: the preview depends on it.
 ## Status and URLs
 
 - `app_status`: container, processes, preview and live URLs, preview commit, live commit.
+- `preview_url`: the preview and live URLs to share with the user.
 - `app_restart`: restart `vite`, `pocketbase`, `caddy`, or `all` if something is stuck.
 - `app_exec`: run a shell command in the container (`cwd` defaults to `/app/src`). Last resort.

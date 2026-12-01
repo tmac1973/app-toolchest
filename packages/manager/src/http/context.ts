@@ -1,5 +1,7 @@
 import type { HttpBindings } from "@hono/node-server";
 import type { BackupService } from "../apps/backups.js";
+import type { BrowserPool } from "../browser/pool.js";
+import type { SessionStore } from "../browser/sessions.js";
 import type { ReleaseService } from "../apps/releases.js";
 import type { AppService } from "../apps/service.js";
 import type { FailureLimiter } from "../auth/rate-limit.js";
@@ -25,6 +27,9 @@ export interface Deps {
   backups: BackupService;
   oauth: OAuthProvider;
   templates: TemplateRegistry;
+  /** Headless Chromium for preview screenshots. */
+  browser: BrowserPool;
+  browserSessions: SessionStore;
 }
 
 /** Hono env for the manager app. */

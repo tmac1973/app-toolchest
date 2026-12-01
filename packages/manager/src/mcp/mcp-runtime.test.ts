@@ -165,6 +165,9 @@ const APP_TOOLS = [
   "pb_records",
   "pb_migrations",
   "app_exec",
+  "preview_url",
+  "preview_screenshot",
+  "preview_console",
 ];
 const minimalArgs: Record<string, Record<string, unknown>> = {
   pb_records: { collection: "notes" },
@@ -304,6 +307,25 @@ describe("MCP runtime tools", () => {
     const res = await call("app_exec", { app: "gamma", command: "true" });
     expect(res.isError).toBe(true);
     expect(res.text).toContain('App "gamma" is stopped');
+  });
+
+  it("preview tools keep to the app's own site and need a running app", async () => {
+    const urls = await call("preview_url", { app: "alpha" });
+    expect(urls.json.previewUrl).toMatch(/^http:\/\/alpha-preview\./);
+    expect(urls.json.liveUrl).toMatch(/^http:\/\/alpha\./);
+    for (const path of ["//evil.com/", "http://evil.com/", "evil"]) {
+      const res = await call("preview_console", { app: "alpha", path });
+      expect(res.isError, path).toBe(true);
+      expect(res.text, path).toContain("path must");
+    }
+    const stopped = await call("preview_screenshot", { app: "gamma" });
+    expect(stopped.isError).toBe(true);
+    expect(stopped.text).toContain("App 'gamma' is stopped");
+    const tooMany = await call("preview_console", { app: "alpha", actions: Array.from({ length: 21 }, () => ({ wait: 1 })) });
+    expect(tooMany.isError).toBe(true);
+    const evalAction = await call("preview_console", { app: "alpha", actions: [{ evaluate: "fetch('x')" }] });
+    expect(evalAction.isError).toBe(true);
+    expect(deps.browser.running).toBe(false);
   });
 
   it("app_promote and app_backup report app errors as tool errors", async () => {

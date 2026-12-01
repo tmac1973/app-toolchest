@@ -1,4 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { BrowserPool } from "../browser/pool.js";
+import { SessionStore } from "../browser/sessions.js";
 import { writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import type { Server } from "node:http";
@@ -66,6 +68,8 @@ export function makeDeps(env: Record<string, string> = {}): TestDeps {
   const releases = new ReleaseService({ db, dataDir: config.dataDir, repos, apps, locks });
   const backups = new BackupService({ db, apps, locks });
   return {
+    browser: new BrowserPool({ idleMs: 5_000 }),
+    browserSessions: new SessionStore(),
     config,
     db,
     secretKey,
