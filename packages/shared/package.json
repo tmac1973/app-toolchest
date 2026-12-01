@@ -11,6 +11,14 @@
       "source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./agent-api": {
+      "source": "./src/agent-api.ts",
+      "types": "./dist/agent-api.d.ts",
+      "default": "./dist/agent-api.js"
     }
+  },
+  "dependencies": {
+    "zod": "4.6.7"
   }
 }

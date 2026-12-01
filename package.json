@@ -8,7 +8,7 @@
     "node": ">=26"
   },
   "scripts": {
-    "build": "tsc -b packages/shared packages/manager packages/agent",
+    "build": "tsc -b packages/shared packages/manager packages/agent && pnpm --filter @toolchest/agent bundle",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run --project unit",
