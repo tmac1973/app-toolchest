@@ -1,7 +1,19 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
+const src = (path: string) => fileURLToPath(new URL(`./packages/${path}`, import.meta.url));
+
+// Tests run the workspace packages from their TypeScript source, never from dist/, so a fresh
+// checkout (CI) needs no build first and a stale dist/ can't hide a change. Vitest hands linked
+// workspace packages to Node, which ignores the "source" export condition, hence the aliases.
 const shared = {
-  resolve: { conditions: ["source"] },
+  resolve: {
+    conditions: ["source"],
+    alias: [
+      { find: /^@toolchest\/shared$/, replacement: src("shared/src/index.ts") },
+      { find: /^@toolchest\/shared\/agent-api$/, replacement: src("shared/src/agent-api.ts") },
+    ],
+  },
 };
 
 export default defineConfig({

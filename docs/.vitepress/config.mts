@@ -12,7 +12,10 @@ export default defineConfig({
   lastUpdated: true,
   // Links to http://localhost:8080 point at the reader's own install. Every other dead link fails the build.
   ignoreDeadLinks: "localhostLinks",
-  head: [["meta", { name: "theme-color", content: "#2357d9" }]],
+  head: [
+    ["link", { rel: "icon", type: "image/svg+xml", href: "/app-toolchest/favicon.svg" }],
+    ["meta", { name: "theme-color", content: "#2357d9" }],
+  ],
   themeConfig: {
     nav: [
       { text: "Guide", link: "/getting-started" },
