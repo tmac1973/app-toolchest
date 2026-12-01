@@ -12,6 +12,15 @@ import {
 } from "@toolchest/shared/agent-api";
 import type { z } from "zod";
 
+/** The backup file name a successful backup job reports. */
+export function backupNameOf(job: Job): string {
+  const name = job.result?.name;
+  if (typeof name !== "string" || !name) {
+    throw new AgentError(500, `Backup job ${job.id} succeeded but reported no file name`);
+  }
+  return name;
+}
+
 export class AgentError extends Error {
   constructor(
     readonly status: number,

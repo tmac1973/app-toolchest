@@ -270,3 +270,32 @@ ul.commits li {
 .error-text {
   color: var(--error-text);
 }
+
+.notice {
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  padding: 8px 12px;
+  border-radius: 6px;
+}
+
+select {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  max-width: 100%;
+}
+
+form.restore {
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+details summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.9em;
+}

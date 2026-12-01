@@ -1,5 +1,8 @@
 import { join } from "node:path";
+import { BackupService } from "./apps/backups.js";
+import { AppLocks } from "./apps/locks.js";
 import { reconcile } from "./apps/reconcile.js";
+import { ReleaseService } from "./apps/releases.js";
 import { AppService } from "./apps/service.js";
 import { FailureLimiter } from "./auth/rate-limit.js";
 import { deleteExpiredSessions } from "./auth/session.js";
@@ -27,8 +30,21 @@ export async function main(): Promise<void> {
   const repos = new RepoStore(config.dataDir);
   const apps = new AppService({ config, db, secretKey, runtime, templates, caddy, repos });
   const pushes = new PushHandler({ db, dataDir: config.dataDir, repos, apps });
+  const locks = new AppLocks();
+  const releases = new ReleaseService({ db, dataDir: config.dataDir, repos, apps, locks });
+  const backups = new BackupService({ db, apps, locks });
 
-  const deps: Deps = { config, db, secretKey, loginLimiter: new FailureLimiter(), apps, repos, pushes };
+  const deps: Deps = {
+    config,
+    db,
+    secretKey,
+    loginLimiter: new FailureLimiter(),
+    apps,
+    repos,
+    pushes,
+    releases,
+    backups,
+  };
   const server = await startServer(createApp(deps), deps);
   console.info(`[manager] listening on http://${config.listen} (public URL ${config.publicUrl})`);
   console.info(`[manager] data dir ${config.dataDir}`);

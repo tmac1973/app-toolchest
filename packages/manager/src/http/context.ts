@@ -1,4 +1,6 @@
 import type { HttpBindings } from "@hono/node-server";
+import type { BackupService } from "../apps/backups.js";
+import type { ReleaseService } from "../apps/releases.js";
 import type { AppService } from "../apps/service.js";
 import type { FailureLimiter } from "../auth/rate-limit.js";
 import type { Session } from "../auth/session.js";
@@ -17,6 +19,8 @@ export interface Deps {
   apps: AppService;
   repos: RepoStore;
   pushes: PushHandler;
+  releases: ReleaseService;
+  backups: BackupService;
 }
 
 /** Hono env for the manager app. */

@@ -3,6 +3,9 @@ import { writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { join } from "node:path";
+import { BackupService } from "../apps/backups.js";
+import { AppLocks } from "../apps/locks.js";
+import { ReleaseService } from "../apps/releases.js";
 import { AppService } from "../apps/service.js";
 import { FailureLimiter } from "../auth/rate-limit.js";
 import { loadConfig, type Config } from "../config.js";
@@ -54,7 +57,22 @@ export function makeDeps(env: Record<string, string> = {}): TestDeps {
   const repos = new RepoStore(config.dataDir);
   const apps = new AppService({ config, db, secretKey, runtime, templates: new TemplateRegistry(), caddy, repos });
   const pushes = new PushHandler({ db, dataDir: config.dataDir, repos, apps });
-  return { config, db, secretKey, loginLimiter: new FailureLimiter(5, 60_000), apps, repos, pushes, runtime, caddy };
+  const locks = new AppLocks();
+  const releases = new ReleaseService({ db, dataDir: config.dataDir, repos, apps, locks });
+  const backups = new BackupService({ db, apps, locks });
+  return {
+    config,
+    db,
+    secretKey,
+    loginLimiter: new FailureLimiter(5, 60_000),
+    apps,
+    repos,
+    pushes,
+    releases,
+    backups,
+    runtime,
+    caddy,
+  };
 }
 
 /** Start a throwaway host Caddy for `config` (no autosave). Resolves once its admin API answers. */

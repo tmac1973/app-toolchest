@@ -179,9 +179,15 @@ export class AppService {
     audit(this.d.db, actor, "app.delete", name);
   }
 
-  /** Poll the agent until every process is running. */
+  /**
+   * Poll until the app really serves: the agent reports every process
+   * running with no job in progress, the preview port answers HTTP, and
+   * PocketBase answers through the live port. A spawned process is not yet
+   * a listening one.
+   */
   async waitHealthy(name: string, timeoutMs = HEALTHY_TIMEOUT_MS): Promise<agentApi.StatusResponse> {
     const agent = this.agent(name);
+    const row = this.mustRow(name);
     const deadline = Date.now() + timeoutMs;
     let last: agentApi.StatusResponse | null = null;
     let lastErr: Error | null = null;
@@ -189,7 +195,14 @@ export class AppService {
       try {
         last = await agent.status();
         lastErr = null;
-        if (last.processes.every((p) => p.state === "running") && !last.currentJob) return last;
+        if (
+          last.processes.every((p) => p.state === "running") &&
+          !last.currentJob &&
+          (await serves(`http://127.0.0.1:${row.previewPort}/`, (s) => s < 500)) &&
+          (await serves(`http://127.0.0.1:${row.livePort}/api/health`, (s) => s === 200))
+        ) {
+          return last;
+        }
         if (last.lastJob?.type === "sync" && last.lastJob.status === "failed") {
           throw new AppError(500, `Initial sync failed: ${last.lastJob.error ?? "unknown error"}`);
         }
@@ -295,5 +308,16 @@ export class AppService {
       liveCommit: r.liveCommit,
       createdAt: r.createdAt,
     };
+  }
+}
+
+/** True if `url` answers with a status `ok` accepts within 3 s. */
+async function serves(url: string, ok: (status: number) => boolean): Promise<boolean> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
+    await res.body?.cancel();
+    return ok(res.status);
+  } catch {
+    return false;
   }
 }

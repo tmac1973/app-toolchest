@@ -1,3 +1,5 @@
+import type { BackupView } from "../../apps/backups.js";
+import type { PromotionView } from "../../apps/releases.js";
 import type { AppView } from "../../apps/service.js";
 import type { CommitInfo } from "../../git/repos.js";
 import type { GitTokenInfo } from "../../git/tokens.js";
@@ -151,16 +153,196 @@ function GitCard({ app, csrf, git }: { app: AppView; csrf: string; git: GitSecti
   );
 }
 
+export interface LiveSection {
+  promotions: PromotionView[];
+  backups: BackupView[];
+  /** False when the app is not running and backups come from records only. */
+  backupsLive: boolean;
+}
+
+function size(bytes: number | null): string {
+  if (bytes === null) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function LiveCard({ app, csrf, git, live }: { app: AppView; csrf: string; git: GitSection; live: LiveSection }) {
+  const running = app.status === "running";
+  return (
+    <section class="card">
+      <h2>Live</h2>
+      <p>
+        {app.liveCommit ? (
+          <>
+            Serving <code>{app.liveCommit.slice(0, 12)}</code> at{" "}
+            <a href={app.urls.live} target="_blank" rel="noopener">
+              {app.urls.live}
+            </a>
+          </>
+        ) : (
+          <span class="muted">Nothing promoted yet. The live URL answers "Not promoted yet".</span>
+        )}
+      </p>
+      {running ? (
+        <form method="post" action={`/apps/${app.name}/promote`} class="inline-row">
+          <input type="hidden" name="_csrf" value={csrf} />
+          <select name="ref" aria-label="Commit to promote">
+            {git.commits.map((c, i) => (
+              <option value={c.sha} selected={i === 0}>
+                {c.sha.slice(0, 10)} {c.subject.slice(0, 50)}
+                {i === 0 ? " (main)" : ""}
+              </option>
+            ))}
+          </select>
+          <button type="submit">Promote</button>
+        </form>
+      ) : (
+        <p class="muted">Start the app to promote or roll back.</p>
+      )}
+      <p class="muted">Promote backs up the data, runs npm run build, and switches live only if the build passes.</p>
+
+      {live.promotions.length > 0 && (
+        <>
+          <h3>Promotions</h3>
+          <table class="apps">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Commit</th>
+                <th>Status</th>
+                <th>When</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {live.promotions.map((p) => (
+                <tr>
+                  <td>{p.id}</td>
+                  <td>
+                    <code>{p.commit.slice(0, 10)}</code>
+                  </td>
+                  <td>
+                    <span class={`badge badge-${p.status === "live" ? "running" : p.status === "failed" ? "error" : "stopped"}`}>
+                      {p.status}
+                    </span>
+                    {p.status === "failed" && p.logTail && (
+                      <details>
+                        <summary>build log</summary>
+                        <pre class="detail">{p.logTail}</pre>
+                      </details>
+                    )}
+                  </td>
+                  <td>{fmt(p.createdAt)}</td>
+                  <td>
+                    {running && p.status === "superseded" && p.commit !== app.liveCommit && (
+                      <form method="post" action={`/apps/${app.name}/rollback`}>
+                        <input type="hidden" name="_csrf" value={csrf} />
+                        <input type="hidden" name="promotion" value={String(p.id)} />
+                        <button type="submit" class="link">
+                          Roll back to this
+                        </button>
+                      </form>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </section>
+  );
+}
+
+function BackupsCard({ app, csrf, live }: { app: AppView; csrf: string; live: LiveSection }) {
+  const running = app.status === "running";
+  return (
+    <section class="card">
+      <h2>Backups</h2>
+      <p class="muted">
+        PocketBase data. A backup is taken automatically before every promote.
+        {!live.backupsLive && " The app is not running, so only recorded backups are listed."}
+      </p>
+      {live.backups.length === 0 ? (
+        <p class="muted">No backups yet.</p>
+      ) : (
+        <table class="apps">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Reason</th>
+              <th>Size</th>
+              <th>When</th>
+            </tr>
+          </thead>
+          <tbody>
+            {live.backups.map((b) => (
+              <tr>
+                <td>
+                  <code>{b.name}</code>
+                </td>
+                <td>{b.reason ?? "—"}</td>
+                <td>{size(b.size)}</td>
+                <td>{fmt(b.createdAt)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {running && (
+        <>
+          <form method="post" action={`/apps/${app.name}/backups`} class="inline-row">
+            <input type="hidden" name="_csrf" value={csrf} />
+            <button type="submit" class="secondary">
+              Back up now
+            </button>
+          </form>
+          {live.backups.length > 0 && (
+            <form method="post" action={`/apps/${app.name}/backups/restore`} class="restore">
+              <h3>Restore</h3>
+              <p class="muted">
+                Replaces all current data in <strong>{app.name}</strong> with the backup. Data written since then is
+                lost. Back up first if unsure.
+              </p>
+              <input type="hidden" name="_csrf" value={csrf} />
+              <label>
+                Backup
+                <select name="name">
+                  {live.backups.map((b) => (
+                    <option value={b.name}>{b.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Type <code>{app.name}</code> to confirm
+                <input name="confirm" required autocomplete="off" />
+              </label>
+              <button type="submit" class="danger">
+                Restore backup
+              </button>
+            </form>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 export function AppDetailPage({
   app,
   csrf,
   error,
+  notice,
   git,
+  live,
 }: {
   app: AppView;
   csrf: string;
   error?: string | undefined;
+  notice?: string | undefined;
   git?: GitSection | undefined;
+  live?: LiveSection | undefined;
 }) {
   const busy = app.status === "creating" || app.status === "deleting";
   return (
@@ -171,6 +353,11 @@ export function AppDetailPage({
       <section class="card">
         <h1>{app.name}</h1>
         <ErrorNote message={error} />
+        {notice && (
+          <p class="notice" role="status">
+            {notice}
+          </p>
+        )}
         <AppStatusBlock app={app} />
         <dl class="facts">
           <dt>Preview</dt>
@@ -210,7 +397,9 @@ export function AppDetailPage({
         )}
       </section>
 
+      {git && live && !busy && <LiveCard app={app} csrf={csrf} git={git} live={live} />}
       {git && !busy && <GitCard app={app} csrf={csrf} git={git} />}
+      {live && !busy && <BackupsCard app={app} csrf={csrf} live={live} />}
 
       {!busy && (
         <section class="card danger">
