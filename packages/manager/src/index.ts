@@ -1,3 +1,39 @@
-export function main(): void {
-  // Phase 02 starts the manager here.
+import { join } from "node:path";
+import { FailureLimiter } from "./auth/rate-limit.js";
+import { deleteExpiredSessions } from "./auth/session.js";
+import { ensureDataDir, loadConfig } from "./config.js";
+import { loadOrCreateSecretKey } from "./crypto.js";
+import { openDb } from "./db/index.js";
+import type { Deps } from "./http/context.js";
+import { createApp, startServer } from "./http/server.js";
+
+export async function main(): Promise<void> {
+  const config = loadConfig();
+  ensureDataDir(config);
+  const secretKey = loadOrCreateSecretKey(config.dataDir);
+  const db = openDb(join(config.dataDir, "manager.db"));
+  deleteExpiredSessions(db);
+
+  const deps: Deps = { config, db, secretKey, loginLimiter: new FailureLimiter() };
+  const server = await startServer(createApp(deps), deps);
+  console.info(`[manager] listening on http://${config.listen} (public URL ${config.publicUrl})`);
+  console.info(`[manager] data dir ${config.dataDir}`);
+
+  const shutdown = (signal: string) => {
+    console.info(`[manager] ${signal} received, shutting down`);
+    server.close(() => {
+      db.$client.close();
+      process.exit(0);
+    });
+    server.closeAllConnections();
+  };
+  process.once("SIGINT", () => shutdown("SIGINT"));
+  process.once("SIGTERM", () => shutdown("SIGTERM"));
+}
+
+if (import.meta.main) {
+  main().catch((err: unknown) => {
+    console.error("[manager] failed to start:", err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
 }

@@ -1,0 +1,134 @@
+import { mkdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { parse as parseToml } from "smol-toml";
+import { z } from "zod";
+
+const hostPort = z
+  .string()
+  .regex(/^[^\s:]+:\d{1,5}$/, "expected host:port, e.g. 127.0.0.1:7700");
+
+const portRange = z
+  .string()
+  .regex(/^\d{1,5}-\d{1,5}$/, "expected start-end, e.g. 41000-41999")
+  .transform((s, ctx) => {
+    const [start, end] = s.split("-").map(Number) as [number, number];
+    if (start < 1024 || end > 65535 || start > end) {
+      ctx.addIssue({ code: "custom", message: "range must be within 1024-65535 and start <= end" });
+      return z.NEVER;
+    }
+    return { start, end };
+  });
+
+const configSchema = z.object({
+  dataDir: z.string().min(1),
+  listen: hostPort,
+  publicUrl: z.url().transform((u) => u.replace(/\/+$/, "")),
+  appDomain: z.string().min(1),
+  caddyAdmin: z.url().transform((u) => u.replace(/\/+$/, "")),
+  caddyPort: z.coerce.number().int().min(1).max(65535),
+  portRange,
+  lanHost: z.string().min(1).optional(),
+  podmanSocket: z.string().min(1),
+});
+
+export type Config = z.infer<typeof configSchema>;
+
+/** Config keys and the environment variable that overrides each one. */
+const ENV_KEYS = {
+  dataDir: "TC_DATA_DIR",
+  listen: "TC_LISTEN",
+  publicUrl: "TC_PUBLIC_URL",
+  appDomain: "TC_APP_DOMAIN",
+  caddyAdmin: "TC_CADDY_ADMIN",
+  caddyPort: "TC_CADDY_PORT",
+  portRange: "TC_PORT_RANGE",
+  lanHost: "TC_LAN_HOST",
+  podmanSocket: "TC_PODMAN_SOCKET",
+} as const satisfies Record<keyof Config, string>;
+
+export interface LoadConfigOptions {
+  env?: NodeJS.ProcessEnv;
+  home?: string;
+  /** Explicit config file path. Defaults to `$TC_CONFIG` or `~/.config/app-toolchest/config.toml`. */
+  configFile?: string;
+}
+
+function expandHome(p: string, home: string): string {
+  return p === "~" || p.startsWith("~/") ? join(home, p.slice(1)) : p;
+}
+
+function readConfigFile(path: string): Record<string, unknown> {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw err;
+  }
+  try {
+    return parseToml(text);
+  } catch (err) {
+    throw new Error(`Invalid TOML in ${path}: ${(err as Error).message}`, { cause: err });
+  }
+}
+
+/**
+ * Load config. Precedence: built-in defaults < config file < environment.
+ * Does not touch the filesystem except to read the config file.
+ */
+export function loadConfig(opts: LoadConfigOptions = {}): Config {
+  const env = opts.env ?? process.env;
+  const home = opts.home ?? homedir();
+  const runtimeDir = env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.() ?? 1000}`;
+
+  const defaults: Record<string, unknown> = {
+    dataDir: join(env.XDG_DATA_HOME ?? join(home, ".local", "share"), "app-toolchest"),
+    listen: "127.0.0.1:7700",
+    publicUrl: "http://localhost:8080",
+    appDomain: "localhost",
+    caddyAdmin: "http://127.0.0.1:2019",
+    caddyPort: 8080,
+    portRange: "41000-41999",
+    podmanSocket: join(runtimeDir, "podman", "podman.sock"),
+  };
+
+  const configFile =
+    opts.configFile ??
+    env.TC_CONFIG ??
+    join(env.XDG_CONFIG_HOME ?? join(home, ".config"), "app-toolchest", "config.toml");
+  const fromFile = readConfigFile(configFile);
+
+  const unknownKeys = Object.keys(fromFile).filter((k) => !(k in ENV_KEYS));
+  if (unknownKeys.length > 0) {
+    throw new Error(`Unknown key(s) in ${configFile}: ${unknownKeys.join(", ")}`);
+  }
+
+  const fromEnv: Record<string, unknown> = {};
+  for (const [key, envName] of Object.entries(ENV_KEYS)) {
+    const value = env[envName];
+    if (value !== undefined && value !== "") fromEnv[key] = value;
+  }
+
+  const merged = { ...defaults, ...fromFile, ...fromEnv };
+  for (const key of ["dataDir", "podmanSocket"] as const) {
+    if (typeof merged[key] === "string") merged[key] = resolve(expandHome(merged[key], home));
+  }
+
+  const result = configSchema.safeParse(merged);
+  if (!result.success) {
+    const detail = result.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+    throw new Error(`Invalid configuration: ${detail}`);
+  }
+  return result.data;
+}
+
+/** Create the data directory (mode 0700) if it is missing. */
+export function ensureDataDir(config: Config): void {
+  mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
+}
+
+export function listenAddress(config: Config): { hostname: string; port: number } {
+  const idx = config.listen.lastIndexOf(":");
+  return { hostname: config.listen.slice(0, idx), port: Number(config.listen.slice(idx + 1)) };
+}

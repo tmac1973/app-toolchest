@@ -5,7 +5,17 @@
     "declaration": false,
     "declarationMap": false,
     "noEmit": true,
-    "customConditions": ["source"]
+    "customConditions": [
+      "source"
+    ],
+    "jsx": "react-jsx",
+    "jsxImportSource": "hono/jsx"
   },
-  "include": ["packages/*/src/**/*.ts", "scripts/**/*.ts", "vitest.config.ts"]
+  "include": [
+    "packages/*/src/**/*.ts",
+    "packages/*/src/**/*.tsx",
+    "packages/*/*.config.ts",
+    "scripts/**/*.ts",
+    "vitest.config.ts"
+  ]
 }

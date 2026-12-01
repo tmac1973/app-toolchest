@@ -14,7 +14,24 @@
     }
   },
   "dependencies": {
+    "@hono/node-server": "2.1.11",
+    "@node-rs/argon2": "2.2.2",
     "@toolchest/shared": "workspace:*",
-    "undici": "8.14.0"
+    "better-sqlite3": "13.2.0",
+    "drizzle-orm": "0.45.4",
+    "hono": "4.13.23",
+    "smol-toml": "1.9.1",
+    "undici": "8.14.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0",
+    "drizzle-kit": "0.31.11",
+    "tsx": "4.23.15"
+  },
+  "scripts": {
+    "dev": "tsx watch --conditions=source src/index.ts",
+    "start": "node dist/index.js",
+    "db:generate": "drizzle-kit generate"
   }
 }
