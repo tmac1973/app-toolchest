@@ -1,0 +1,27 @@
+{
+  "name": "app-toolchest",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "tsc -b packages/shared packages/manager packages/agent",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run --project unit",
+    "test:podman": "vitest run --project podman",
+    "gate": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm test:podman"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.11",
+    "eslint": "10.16.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "undici": "8.14.0",
+    "vitest": "5.1.2"
+  }
+}
