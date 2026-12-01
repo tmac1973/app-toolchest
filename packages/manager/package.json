@@ -21,11 +21,13 @@
     "drizzle-orm": "0.45.4",
     "hono": "4.13.23",
     "smol-toml": "1.9.1",
+    "tar-stream": "3.3.0",
     "undici": "8.14.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/better-sqlite3": "9.6.0",
+    "@types/tar-stream": "3.1.5",
     "drizzle-kit": "0.31.11",
     "tsx": "4.23.15"
   },

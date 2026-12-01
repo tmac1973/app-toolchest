@@ -12,7 +12,7 @@ A `ContainerRuntime` interface and a Podman implementation that talks to the roo
 - `packages/manager/src/runtime/podman/podman-runtime.ts` — implements the interface. Build uses `POST /build` with a tar of the context (`tar-stream`). Logs and exec decode the Docker multiplexed stream framing (8-byte headers) when not `tty`.
 - `packages/manager/src/runtime/podman/demux.ts` + `demux.test.ts` — stream framing decoder.
 - `packages/manager/src/runtime/index.ts` — `createRuntime(config)` returns `PodmanRuntime` (only backend in MVP).
-- `packages/manager/src/runtime/podman-runtime.podman.test.ts` — integration tests against real Podman using `docker.io/library/alpine:3.20`.
+- `packages/manager/src/runtime/podman-runtime.podman.test.ts` — integration tests against real Podman using `docker.io/library/alpine:3.22`.
 
 ## Steps
 1. Write the interface first; keep Podman-specific details (libpod paths, `userns`) out of it.
