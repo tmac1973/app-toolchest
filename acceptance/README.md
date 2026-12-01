@@ -25,3 +25,12 @@ After both runs, check that grants hold:
 3. Ask it for `app_connect` on `notes`, then try `git ls-remote` with that token against `blockfall`'s URL (swap the app name in the URL). It must be refused.
 
 The same checks run automatically in `packages/manager/src/mcp/mcp.podman.test.ts`.
+
+## Reboot
+
+Checked on 2026-12-01 after a full reboot of the dev machine (installed with `scripts/install.sh`, linger enabled). **Pass.**
+
+- `podman.socket`, `app-toolchest-caddy` and `app-toolchest` were active 10 seconds after boot.
+- The manager found the `blockfall`, `hello` and `notes` containers exited and started all three (`[manager] restarted apps: blockfall, hello, notes` in `journalctl --user -u app-toolchest -b`).
+- Caddy's routes were back: the manager UI, both live sites (`blockfall` serves the game, `notes` answers `/api/health`) and all three previews returned 200. `hello` live returned 503 "Not promoted yet", as before the reboot.
+- The `notes` data was intact: 1 user and 1 note, the same as before.
