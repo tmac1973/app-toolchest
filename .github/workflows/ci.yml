@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CADDY_VERSION: "2.11.9"
+  CADDY_SHA512: 0e85544340290a16ce4bfb76fe7d65e9de1bf3a6e67f5ccfff30b30d27ea4c73e078077b7bf3e58ae60b6b12e44327705287059c775bca5782e8ee85ea7edd75
+
+jobs:
+  checks:
+    name: Typecheck, lint, unit tests, build, docs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the docs show each page's last-updated date from git
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Chromium's system libraries
+        run: pnpm --filter @toolchest/manager exec playwright install-deps chromium
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+      - name: Build the docs (fails on dead links)
+        run: pnpm docs:build
+
+  podman:
+    name: Podman integration tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Chromium's system libraries
+        run: pnpm --filter @toolchest/manager exec playwright install-deps chromium
+      - name: Install Caddy ${{ env.CADDY_VERSION }}
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/caddy.tar.gz" \
+            "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_linux_amd64.tar.gz"
+          echo "${CADDY_SHA512}  $RUNNER_TEMP/caddy.tar.gz" | sha512sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/caddy.tar.gz" -C /usr/local/bin caddy
+          caddy version
+      - name: Start the rootless Podman API socket
+        run: |
+          podman version
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+          runtime_dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+          echo "XDG_RUNTIME_DIR=$runtime_dir" >> "$GITHUB_ENV"
+          sock="$runtime_dir/podman/podman.sock"
+          if ! systemctl --user enable --now podman.socket 2>/dev/null; then
+            echo "No systemd user session; starting the API service directly."
+            mkdir -p "$runtime_dir/podman"
+            nohup podman system service --time=0 "unix://$sock" > "$RUNNER_TEMP/podman-service.log" 2>&1 &
+          fi
+          for _ in $(seq 1 30); do
+            curl -fsS --unix-socket "$sock" http://d/_ping && echo && exit 0
+            sleep 1
+          done
+          echo "Podman API socket did not come up"; cat "$RUNNER_TEMP/podman-service.log" || true; exit 1
+      - name: Build (the template image needs the agent bundle)
+        run: pnpm build
+      - run: pnpm test:podman
+      - name: Podman state after a failure
+        if: failure()
+        run: |
+          podman ps -a || true
+          podman images || true
+          cat "$RUNNER_TEMP/podman-service.log" 2>/dev/null | tail -100 || true

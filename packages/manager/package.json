@@ -44,6 +44,7 @@
     "postinstall": "playwright install --only-shell chromium",
     "db:generate": "drizzle-kit generate",
     "build-template": "tsx --conditions=source scripts/build-template.ts",
-    "install-helper": "tsx --conditions=source scripts/install-helper.ts"
+    "install-helper": "tsx --conditions=source scripts/install-helper.ts",
+    "gen-docs": "tsx --conditions=source scripts/gen-docs.ts"
   }
 }

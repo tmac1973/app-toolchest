@@ -1,5 +1,8 @@
 # App Toolchest
 
+[![CI](https://github.com/tmac1973/app-toolchest/actions/workflows/ci.yml/badge.svg)](https://github.com/tmac1973/app-toolchest/actions/workflows/ci.yml)
+[![Docs](https://github.com/tmac1973/app-toolchest/actions/workflows/docs.yml/badge.svg)](https://tmac1973.github.io/app-toolchest/)
+
 App Toolchest is a self-hosted home for small web apps that your AI coding agent builds. You run it on your own Linux machine. Your agent (Claude Code, or any MCP client) creates an app, clones it, pushes code, checks the preview in a real headless browser and promotes it to a live URL, all through MCP tools and plain `git push`. Each app runs in its own rootless Podman container, so you never have to set up or babysit a dev environment.
 
 The MVP ships one opinionated template: **Vite + TypeScript** on the front, **PocketBase** for auth and data, and **Caddy** serving the live build.
@@ -18,7 +21,7 @@ The MVP ships one opinionated template: **Vite + TypeScript** on the front, **Po
 You need Linux with systemd, Node.js 26, pnpm, rootless Podman, Caddy and git.
 
 ```bash
-git clone https://github.com/<you>/app-toolchest.git ~/app-toolchest
+git clone https://github.com/tmac1973/app-toolchest.git ~/app-toolchest
 cd ~/app-toolchest
 scripts/install.sh
 ```
@@ -35,10 +38,17 @@ In Claude Code, run `/mcp`, authenticate **toolchest**, approve the connection i
 
 ## Docs
 
+The full documentation is at **<https://tmac1973.github.io/app-toolchest/>**. The same pages live in [`docs/`](docs/):
+
+- [Getting started](docs/getting-started.md): from nothing to a first app
 - [Installing](docs/install.md): prerequisites, configuration, updates, uninstall
 - [Connecting a coding harness](docs/connect-harness.md): Claude Code, other MCP clients, grants, auditing
 - [LAN access](docs/lan-access.md): reaching the UI and apps from other devices
+- [Configuration](docs/configuration.md): every setting
+- [The web-pocketbase template](docs/templates/web-pocketbase.md): what's in an app
+- [MCP tools](docs/reference/mcp-tools.md): every tool, generated from the server
 - [Architecture](docs/architecture.md): how the pieces fit together
+- [Development](docs/development.md): tests, CI, and how the docs are kept current
 - [Acceptance runs](acceptance/): the end-to-end checks the MVP is held to
 
 ## Development
@@ -48,7 +58,7 @@ pnpm install
 pnpm gate      # typecheck, lint, unit tests, build, Podman integration tests
 ```
 
-The integration tests need rootless Podman, Caddy and git, and build the template image on first run.
+The integration tests need rootless Podman, Caddy and git, and build the template image on first run. See [Development](docs/development.md) for the details, CI, and the rule that docs change together with the code.
 
 ## License
 

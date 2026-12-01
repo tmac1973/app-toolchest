@@ -35,7 +35,7 @@ const configSchema = z.object({
 export type Config = z.infer<typeof configSchema>;
 
 /** Config keys and the environment variable that overrides each one. */
-const ENV_KEYS = {
+export const ENV_KEYS = {
   dataDir: "TC_DATA_DIR",
   listen: "TC_LISTEN",
   publicUrl: "TC_PUBLIC_URL",

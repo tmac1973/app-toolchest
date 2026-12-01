@@ -16,7 +16,7 @@ The first install downloads a headless Chromium (for preview screenshots) and bu
 ## Install
 
 ```bash
-git clone https://github.com/<you>/app-toolchest.git ~/app-toolchest
+git clone https://github.com/tmac1973/app-toolchest.git ~/app-toolchest
 cd ~/app-toolchest
 scripts/install.sh
 ```
@@ -36,25 +36,7 @@ The install directory is the checkout you ran the script from, so don't delete i
 
 ## Configuration
 
-Defaults work for a single machine. To change them, create `~/.config/app-toolchest/config.toml` before installing (or re-run the installer after editing it):
-
-```toml
-# Where apps, git repos, databases and backups live.
-dataDir = "~/.local/share/app-toolchest"
-# The manager listens here; Caddy proxies to it.
-listen = "127.0.0.1:7700"
-# The URL you open in a browser. Also the OAuth issuer for MCP clients.
-publicUrl = "http://localhost:8080"
-# Caddy's HTTP port and admin API.
-caddyPort = 8080
-caddyAdmin = "http://127.0.0.1:2019"
-# Host ports handed out to app containers (three per app).
-portRange = "41000-41999"
-# Optional: serve the UI and apps to your LAN as well. See lan-access.md.
-# lanHost = "toolchest.lan"
-```
-
-Every key can also be set with an environment variable (`TC_DATA_DIR`, `TC_LISTEN`, `TC_PUBLIC_URL`, `TC_CADDY_PORT`, `TC_CADDY_ADMIN`, `TC_PORT_RANGE`, `TC_LAN_HOST`, `TC_PODMAN_SOCKET`), which wins over the file.
+Defaults work for a single machine. To change ports, the data directory or the LAN host, write `~/.config/app-toolchest/config.toml` and run the installer again. [Configuration](./configuration) lists every setting.
 
 Without `lanHost`, Caddy listens on `127.0.0.1` only. Nothing is reachable from other machines.
 

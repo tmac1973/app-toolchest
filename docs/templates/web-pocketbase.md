@@ -1,0 +1,71 @@
+# The web-pocketbase template
+
+Every app is created from a template: a container image plus a starter repository. The MVP ships one, `web-pocketbase` 1.0.0.
+
+## The stack
+
+| Part | What | Version |
+| --- | --- | --- |
+| Frontend | Vite + TypeScript, no framework | Vite 8, TypeScript 7 |
+| Backend | PocketBase: auth, database, files, realtime | 0.40.6 |
+| Live server | Caddy, serving the promoted build and proxying `/api` to PocketBase | 2.11.9 |
+| Runtime | Node.js on Debian bookworm | 26 |
+
+Inside the container, a small agent supervises the Vite dev server, PocketBase and Caddy, and runs jobs for the manager (sync, build, activate, backup, restore).
+
+## The starter repository
+
+```text
+AGENTS.md          how to work on this app, for coding agents
+index.html         the page
+src/main.ts        entry point
+src/pb.ts          the PocketBase JS SDK, pointed at /api
+src/style.css
+pb_migrations/     PocketBase JS migrations, one file per schema change
+pb_hooks/          optional PocketBase server hooks
+public/            static files copied as-is
+vite.config.ts     keep its server block: the preview depends on it
+package.json       dev: vite, build: tsc && vite build
+```
+
+[`AGENTS.md`](https://github.com/tmac1973/app-toolchest/blob/main/templates/web-pocketbase/starter/AGENTS.md) is the agent's manual. It covers the push loop, the rules below, migration examples, how to check work with screenshots and sessions, and shipping. MCP clients can also read it as the resource `toolchest://templates/web-pocketbase/AGENTS.md`.
+
+## Preview and live
+
+| | Preview | Live |
+| --- | --- | --- |
+| URL | `http://<app>-preview.localhost:8080` | `http://<app>.localhost:8080` |
+| Served by | the Vite dev server, from the working tree | Caddy, from a built `dist/` |
+| Updated by | every push to `main` | `app_promote` |
+| Data | the app's one PocketBase | the same PocketBase |
+
+Preview and live share one PocketBase database, so data entered on either shows up on both. Before the first promote, the live URL answers `503 Not promoted yet`.
+
+## What happens on a push
+
+1. The manager checks the commit out into the container's `/app/src`.
+2. If `package-lock.json` changed, the agent runs `npm ci`. A lockfile that doesn't match `package.json` fails the sync, and `app_sync_status` shows npm's error.
+3. If `pb_migrations/` or `pb_hooks/` changed, PocketBase restarts and applies new migrations.
+4. Vite picks up the rest with hot reload.
+
+Only `main` deploys. Force-pushes to `main` are refused.
+
+## What happens on a promote
+
+1. The PocketBase data is backed up.
+2. `npm run build` runs on the commit in a separate directory. A type error or build error stops here, and live stays as it was.
+3. The new build is switched in. The newest five builds are kept, so `app_rollback` can switch back without rebuilding.
+
+Rollback changes code only, never data. To bring data back, restore a backup from the app's page in the manager.
+
+## Rules the agent follows
+
+- Call PocketBase with relative URLs (`/api/...`). The same code runs on preview and live.
+- Change the schema only with migrations, never in the PocketBase admin UI.
+- Commit `package-lock.json` together with `package.json`.
+- Keep `npm run build` passing.
+- Prefer typed tools over `app_exec`.
+
+## Resources
+
+Each container gets 1 GB of memory and one CPU.

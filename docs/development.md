@@ -1,0 +1,83 @@
+# Development
+
+App Toolchest is a pnpm workspace in TypeScript, run on Node.js 26.
+
+| Path | What |
+| --- | --- |
+| `packages/manager` | the manager: web UI, MCP server, OAuth, git server, releases, headless browser |
+| `packages/agent` | the in-container agent, bundled into the template image |
+| `packages/shared` | schemas and rules both sides share |
+| `templates/web-pocketbase` | the template image (`image/`) and starter repository (`starter/`) |
+| `deploy/` | the host Caddyfile and systemd unit templates |
+| `scripts/` | install, uninstall, test setup |
+| `docs/` | this site (VitePress) |
+| `acceptance/` | end-to-end acceptance runs and `check-audit.ts` |
+| `plan/` | the original design: overview and phased plan |
+
+[Architecture](./architecture) explains how the pieces fit together.
+
+## Setup
+
+```bash
+pnpm install          # also downloads headless Chromium for the preview tools
+pnpm gate             # everything CI runs
+```
+
+`pnpm gate` runs, in order: `typecheck`, `lint`, `test` (unit tests), `build`, and `test:podman` (integration tests against real containers). The Podman tests need rootless Podman with its API socket (`systemctl --user enable --now podman.socket`), Caddy 2.11 and git. On first run they build the template image, which takes a few minutes.
+
+To run the manager from source while you work on it:
+
+```bash
+pnpm --filter @toolchest/manager dev
+```
+
+If you have App Toolchest installed with `scripts/install.sh`, stop its units first (`systemctl --user stop app-toolchest app-toolchest-caddy`). They use the same ports and data directory. After changing code that an install runs, `pnpm build && systemctl --user restart app-toolchest` picks it up.
+
+## Tests
+
+- **Unit tests** (`*.test.ts`, `pnpm test`) need no containers. Tests that need a browser use Playwright's Chromium.
+- **Podman tests** (`*.podman.test.ts`, `pnpm test:podman`) start a real manager, a throwaway Caddy and real app containers, and drive them over HTTP, MCP and git. Each file uses its own data directory and ports, and removes its containers afterwards.
+
+## Continuous integration
+
+GitHub Actions runs on every push to `main` and on every pull request:
+
+- **Checks**: typecheck, lint, unit tests, build, and a docs build (which fails on broken links).
+- **Podman integration**: the Podman tests on an Ubuntu 26.04 runner with Podman 5.
+
+The docs site is rebuilt and published to GitHub Pages on every push to `main`.
+
+## Documentation
+
+The docs live in `docs/` and are published at <https://tmac1973.github.io/app-toolchest/>. They are part of the change, not an afterthought: **a pull request that changes behaviour updates the docs in the same pull request.**
+
+| If you change… | Update… |
+| --- | --- |
+| an MCP tool (name, description, arguments, annotations) or the server instructions | run `pnpm docs:gen` and commit `docs/reference/mcp-tools.md`; also `templates/*/starter/AGENTS.md` if agents should use it differently |
+| a config key, default or environment variable | `docs/configuration.md` |
+| install, uninstall or the systemd units | `docs/install.md` |
+| a template (stack, versions, rules, push or promote behaviour) | `docs/templates/<template>.md` and the template's `AGENTS.md` |
+| OAuth, grants or how clients connect | `docs/connect-harness.md` |
+| networking, Caddy or LAN behaviour | `docs/lan-access.md`, `docs/configuration.md` |
+| a new component or a change in how parts talk to each other | `docs/architecture.md` |
+
+Some of this is enforced by tests, so CI fails when the docs fall behind:
+
+- `docs/reference/mcp-tools.md` must match the server's tool list exactly.
+- Every config key and its environment variable must appear in `docs/configuration.md`.
+- Every tool an agent uses after cloning must be mentioned in the template's `AGENTS.md`.
+- The docs build fails on any broken internal link.
+
+Preview the site locally with:
+
+```bash
+pnpm docs:dev
+```
+
+## Commits
+
+Commit messages follow Conventional Commits: `feat(manager): …`, `fix(agent): …`, `docs: …`, `chore: …`. Keep `pnpm gate` green before pushing.
+
+## License
+
+GNU AGPL v3.0. By contributing you agree that your contribution is licensed under it.

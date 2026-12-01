@@ -1,0 +1,10 @@
+version: 2
+updates:
+  # Keep the workflow actions current, so CI doesn't break on runtime deprecations.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

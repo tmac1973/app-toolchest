@@ -1,0 +1,61 @@
+import { defineConfig } from "vitepress";
+
+const repo = "https://github.com/tmac1973/app-toolchest";
+
+// Published to GitHub Pages by .github/workflows/docs.yml.
+export default defineConfig({
+  title: "App Toolchest",
+  description: "Self-hosted web app containers that your AI coding agent builds, previews and ships through MCP.",
+  base: "/app-toolchest/",
+  lang: "en-US",
+  cleanUrls: true,
+  lastUpdated: true,
+  // Links to http://localhost:8080 point at the reader's own install. Every other dead link fails the build.
+  ignoreDeadLinks: "localhostLinks",
+  head: [["meta", { name: "theme-color", content: "#2357d9" }]],
+  themeConfig: {
+    nav: [
+      { text: "Guide", link: "/getting-started" },
+      { text: "MCP tools", link: "/reference/mcp-tools" },
+      { text: "GitHub", link: repo },
+    ],
+    sidebar: [
+      {
+        text: "Introduction",
+        items: [
+          { text: "What is App Toolchest?", link: "/" },
+          { text: "Getting started", link: "/getting-started" },
+        ],
+      },
+      {
+        text: "Guide",
+        items: [
+          { text: "Installing", link: "/install" },
+          { text: "Configuration", link: "/configuration" },
+          { text: "Connecting a coding harness", link: "/connect-harness" },
+          { text: "LAN access", link: "/lan-access" },
+        ],
+      },
+      {
+        text: "Templates",
+        items: [{ text: "web-pocketbase", link: "/templates/web-pocketbase" }],
+      },
+      {
+        text: "Reference",
+        items: [
+          { text: "MCP tools", link: "/reference/mcp-tools" },
+          { text: "Architecture", link: "/architecture" },
+        ],
+      },
+      {
+        text: "Project",
+        items: [{ text: "Development", link: "/development" }],
+      },
+    ],
+    socialLinks: [{ icon: "github", link: repo }],
+    editLink: { pattern: `${repo}/edit/main/docs/:path`, text: "Edit this page on GitHub" },
+    search: { provider: "local" },
+    outline: { level: [2, 3] },
+    footer: { message: "Released under the GNU AGPL v3.0." },
+  },
+});

@@ -1,0 +1,48 @@
+# Configuration
+
+The defaults suit a single machine, so most installs need no configuration at all. When you do need to change something, App Toolchest reads its settings from three places, each overriding the one before it:
+
+1. built-in defaults,
+2. the config file, `~/.config/app-toolchest/config.toml` (or the path in `TC_CONFIG`),
+3. `TC_*` environment variables.
+
+After changing the file, run `scripts/install.sh` again. It re-reads the config, rewrites the Caddyfile and restarts both units. An unknown key in the file is an error, so typos don't go unnoticed.
+
+## Settings
+
+| Key | Environment variable | Default | What it does |
+| --- | --- | --- | --- |
+| `dataDir` | `TC_DATA_DIR` | `~/.local/share/app-toolchest` | Everything App Toolchest stores: the database, git repositories, app sources, PocketBase data, builds and backups. |
+| `listen` | `TC_LISTEN` | `127.0.0.1:7700` | Where the manager listens. Caddy proxies to it, so keep it on loopback. |
+| `publicUrl` | `TC_PUBLIC_URL` | `http://localhost:8080` | The URL you open in a browser. It is also the OAuth issuer that MCP clients use, and the origin the web terminal accepts. |
+| `appDomain` | `TC_APP_DOMAIN` | `localhost` | Apps are served at `<app>.<appDomain>` and `<app>-preview.<appDomain>`. |
+| `caddyPort` | `TC_CADDY_PORT` | `8080` | The HTTP port of the host Caddy, for the manager and every app. |
+| `caddyAdmin` | `TC_CADDY_ADMIN` | `http://127.0.0.1:2019` | The host Caddy's admin API. The manager adds and removes app routes through it. |
+| `portRange` | `TC_PORT_RANGE` | `41000-41999` | Host ports for app containers, three per app (preview, live, agent), all bound to `127.0.0.1`. |
+| `lanHost` | `TC_LAN_HOST` | not set | A host name for reaching the UI and apps from other devices. Setting it also makes Caddy listen on all interfaces. See [LAN access](./lan-access). |
+| `podmanSocket` | `TC_PODMAN_SOCKET` | `$XDG_RUNTIME_DIR/podman/podman.sock` | The rootless Podman API socket. The installer turns on `podman.socket`, which creates it. |
+
+`~` at the start of `dataDir` and `podmanSocket` means your home directory.
+
+## Example
+
+```toml
+# ~/.config/app-toolchest/config.toml
+dataDir = "/srv/toolchest"
+caddyPort = 8081
+caddyAdmin = "http://127.0.0.1:2020"
+portRange = "45000-45999"
+lanHost = "toolchest.lan"
+```
+
+When you change `caddyPort` or `caddyAdmin`, change `publicUrl` to match (here `http://localhost:8081`). Existing MCP connections then need to authenticate again, because the OAuth issuer has changed.
+
+## A second install on the same machine
+
+Give it its own config file with different ports and data directory, and its own unit name:
+
+```bash
+scripts/install.sh --name tc-test --config /path/to/test-config.toml
+```
+
+See [Installing](./install#a-second-test-install).
