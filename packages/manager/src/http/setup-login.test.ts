@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { AppService } from "../apps/service.js";
 import { FailureLimiter } from "../auth/rate-limit.js";
 import { loadConfig } from "../config.js";
 import { openDb, type Db } from "../db/index.js";
 import { auditLog } from "../db/schema.js";
+import { CaddyAdmin } from "../routing/caddy.js";
+import { createRuntime } from "../runtime/index.js";
+import { TemplateRegistry } from "../templates/registry.js";
 import type { Deps } from "./context.js";
 import { createApp } from "./server.js";
 
@@ -64,12 +68,18 @@ let app: ReturnType<typeof createApp>;
 
 function makeDeps(): Deps {
   db = openDb(":memory:");
-  return {
-    config: loadConfig({ env: {}, home: "/home/test", configFile: "/nonexistent.toml" }),
+  const config = loadConfig({ env: {}, home: "/home/test", configFile: "/nonexistent.toml" });
+  const secretKey = Buffer.alloc(32, 1);
+  // Nothing in these tests creates apps, so the runtime and Caddy are never called.
+  const apps = new AppService({
+    config,
     db,
-    secretKey: Buffer.alloc(32, 1),
-    loginLimiter: new FailureLimiter(5, 60_000),
-  };
+    secretKey,
+    runtime: createRuntime(config),
+    templates: new TemplateRegistry(),
+    caddy: new CaddyAdmin(config),
+  });
+  return { config, db, secretKey, loginLimiter: new FailureLimiter(5, 60_000), apps };
 }
 
 async function setupAdmin(client: TestClient): Promise<Response> {

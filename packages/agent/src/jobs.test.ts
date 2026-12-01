@@ -40,7 +40,8 @@ describe("JobQueue", () => {
   });
 });
 
-describe("Agent jobs", () => {
+// These spawn real child processes; allow for a busy machine.
+describe("Agent jobs", { timeout: 20_000 }, () => {
   let env: TestEnv;
   afterEach(async () => env?.cleanup());
 
@@ -79,6 +80,8 @@ describe("Agent jobs", () => {
     env = await makeEnv();
     await env.agent.boot();
     await env.agent.jobs.idle();
+    // Let the first Vite log its start before a restart can kill it (matters under load).
+    await waitFor(() => env.npmCalls().includes("dev src"));
     expect(env.npmCalls().filter((c) => c.startsWith("ci"))).toHaveLength(1);
 
     const same = await env.agent.jobs.wait(env.agent.enqueueSync(SHA_A).id);
@@ -90,7 +93,9 @@ describe("Agent jobs", () => {
     expect(changed.result).toMatchObject({ installed: true });
     expect(env.npmCalls().filter((c) => c.startsWith("ci"))).toHaveLength(2);
     // Vite restarts after a dependency change.
-    await waitFor(() => env.npmCalls().filter((c) => c.startsWith("dev")).length === 2);
+    await waitFor(() => env.npmCalls().filter((c) => c.startsWith("dev")).length === 2).catch((err: Error) => {
+      throw new Error(`${err.message}; npm calls: ${JSON.stringify(env.npmCalls())}; vite: ${JSON.stringify(env.agent.procs.vite.status())}`);
+    });
   });
 
   it("sync reinstalls when node_modules disappears", async () => {

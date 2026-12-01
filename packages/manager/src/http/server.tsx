@@ -3,10 +3,9 @@ import { getRequestListener } from "@hono/node-server";
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { listenAddress } from "../config.js";
-import { DashboardPage } from "../ui/pages/dashboard.js";
 import type { AppEnv, Deps } from "./context.js";
-import { requireAdmin } from "./middleware/require-admin.js";
 import { csrfMiddleware, sessionMiddleware } from "./middleware/session.js";
+import { appRoutes } from "./routes/apps.js";
 import { loginRoutes } from "./routes/login.js";
 import { setupRoutes } from "./routes/setup.js";
 import { staticRoutes } from "./routes/static.js";
@@ -39,7 +38,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   app.route("/", setupRoutes);
   app.route("/", loginRoutes);
 
-  app.get("/", requireAdmin, (c) => c.html(<DashboardPage csrf={c.var.csrfToken} />));
+  app.route("/", appRoutes);
 
   app.onError((err, c) => {
     console.error(`[manager] ${c.req.method} ${c.req.path} failed:`, err);

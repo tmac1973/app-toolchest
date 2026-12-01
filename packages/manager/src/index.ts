@@ -1,4 +1,6 @@
 import { join } from "node:path";
+import { reconcile } from "./apps/reconcile.js";
+import { AppService } from "./apps/service.js";
 import { FailureLimiter } from "./auth/rate-limit.js";
 import { deleteExpiredSessions } from "./auth/session.js";
 import { ensureDataDir, loadConfig } from "./config.js";
@@ -6,6 +8,9 @@ import { loadOrCreateSecretKey } from "./crypto.js";
 import { openDb } from "./db/index.js";
 import type { Deps } from "./http/context.js";
 import { createApp, startServer } from "./http/server.js";
+import { CaddyAdmin } from "./routing/caddy.js";
+import { createRuntime } from "./runtime/index.js";
+import { TemplateRegistry } from "./templates/registry.js";
 
 export async function main(): Promise<void> {
   const config = loadConfig();
@@ -14,14 +19,25 @@ export async function main(): Promise<void> {
   const db = openDb(join(config.dataDir, "manager.db"));
   deleteExpiredSessions(db);
 
-  const deps: Deps = { config, db, secretKey, loginLimiter: new FailureLimiter() };
+  const runtime = createRuntime(config);
+  const caddy = new CaddyAdmin(config);
+  const templates = new TemplateRegistry();
+  const apps = new AppService({ config, db, secretKey, runtime, templates, caddy });
+
+  const deps: Deps = { config, db, secretKey, loginLimiter: new FailureLimiter(), apps };
   const server = await startServer(createApp(deps), deps);
   console.info(`[manager] listening on http://${config.listen} (public URL ${config.publicUrl})`);
   console.info(`[manager] data dir ${config.dataDir}`);
 
+  // Bring containers and routes back in line with the DB. Does not block serving.
+  void reconcile(apps, runtime, caddy).then((r) => {
+    if (r.started.length) console.info(`[manager] restarted apps: ${r.started.join(", ")}`);
+  });
+
   const shutdown = (signal: string) => {
     console.info(`[manager] ${signal} received, shutting down`);
     server.close(() => {
+      void runtime.close();
       db.$client.close();
       process.exit(0);
     });

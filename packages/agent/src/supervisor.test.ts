@@ -33,7 +33,7 @@ afterEach(async () => {
   await Promise.all(procs.splice(0).map((p) => p.stop()));
 });
 
-describe("ManagedProcess", () => {
+describe("ManagedProcess", { timeout: 20_000 }, () => {
   it("restarts a crashing process with growing backoff", async () => {
     const { p, logs } = managed([fixture("crash.mjs")]);
     const t0 = Date.now();

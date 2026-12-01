@@ -1,4 +1,5 @@
 import type { HttpBindings } from "@hono/node-server";
+import type { AppService } from "../apps/service.js";
 import type { FailureLimiter } from "../auth/rate-limit.js";
 import type { Session } from "../auth/session.js";
 import type { Config } from "../config.js";
@@ -11,6 +12,7 @@ export interface Deps {
   db: Db;
   secretKey: SecretKey;
   loginLimiter: FailureLimiter;
+  apps: AppService;
 }
 
 /** Hono env for the manager app. */
