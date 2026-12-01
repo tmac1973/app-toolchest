@@ -3,6 +3,8 @@ import type { PromotionView } from "../../apps/releases.js";
 import type { AppView } from "../../apps/service.js";
 import type { CommitInfo } from "../../git/repos.js";
 import type { GitTokenInfo } from "../../git/tokens.js";
+import type { LogFilter } from "../../http/routes/logs-sse.js";
+import { agentApi } from "@toolchest/shared";
 import { ErrorNote, Layout } from "../layout.js";
 import { StatusBadge } from "./apps.js";
 
@@ -33,6 +35,54 @@ function ActionButton({ app, action, label, csrf }: { app: AppView; action: stri
         {label}
       </button>
     </form>
+  );
+}
+
+/**
+ * Live logs over Server-Sent Events. Changing the source swaps in a new panel,
+ * which closes the old stream and opens one for the new source.
+ */
+export function LogsPanel({ app, source }: { app: string; source: LogFilter }) {
+  return (
+    <div id="logs-panel">
+      <form
+        class="inline-row"
+        hx-get={`/apps/${app}/logs/panel`}
+        hx-target="#logs-panel"
+        hx-swap="outerHTML"
+        hx-trigger="change"
+      >
+        <label>
+          Source{" "}
+          <select name="source">
+            {(["all", ...agentApi.logSources] as const).map((s) => (
+              <option value={s} selected={s === source}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </label>
+      </form>
+      <div
+        class="log-view"
+        role="log"
+        aria-live="off"
+        hx-ext="sse"
+        sse-connect={`/apps/${app}/logs/stream?source=${source}`}
+        sse-swap="lines"
+        hx-swap="beforeend"
+      ></div>
+    </div>
+  );
+}
+
+function LogsCard({ app }: { app: AppView }) {
+  return (
+    <section class="card">
+      <h2>Logs</h2>
+      <p class="muted">PocketBase, Vite, Caddy, jobs and the agent, as they happen.</p>
+      <LogsPanel app={app.name} source="all" />
+    </section>
   );
 }
 
@@ -393,6 +443,11 @@ export function AppDetailPage({
               <ActionButton app={app} action="stop" label="Stop" csrf={csrf} />
             )}
             <ActionButton app={app} action="restart" label="Restart" csrf={csrf} />
+            {app.status === "running" && (
+              <a class="button" href={`/apps/${app.name}/terminal`} target="_blank" rel="noopener">
+                Open terminal
+              </a>
+            )}
           </div>
         )}
       </section>
@@ -400,6 +455,7 @@ export function AppDetailPage({
       {git && live && !busy && <LiveCard app={app} csrf={csrf} git={git} live={live} />}
       {git && !busy && <GitCard app={app} csrf={csrf} git={git} />}
       {live && !busy && <BackupsCard app={app} csrf={csrf} live={live} />}
+      {app.status === "running" && <LogsCard app={app} />}
 
       {!busy && (
         <section class="card danger">

@@ -13,6 +13,7 @@ import {
   type LiveSection,
 } from "../../ui/pages/app-detail.js";
 import { AppsPage } from "../../ui/pages/apps.js";
+import { TerminalPage } from "../../ui/pages/terminal.js";
 import type { AppEnv } from "../context.js";
 import { requireAdmin } from "../middleware/require-admin.js";
 
@@ -89,6 +90,14 @@ appRoutes.post("/apps", async (c) => {
 });
 
 appRoutes.get("/apps/:name", (c) => detailOr404(c, c.req.param("name")));
+
+appRoutes.get("/apps/:name/terminal", (c) => {
+  const name = c.req.param("name");
+  if (!c.var.deps.apps.get(name)) {
+    return c.html(<NotFoundPage csrf={c.var.csrfToken} message={`No app named "${name}".`} />, 404);
+  }
+  return c.html(<TerminalPage app={name} />);
+});
 
 appRoutes.get("/apps/:name/status", (c) => {
   const app = c.var.deps.apps.get(c.req.param("name"));

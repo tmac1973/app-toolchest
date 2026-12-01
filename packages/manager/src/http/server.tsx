@@ -1,5 +1,6 @@
 import { createServer, type Server } from "node:http";
 import { getRequestListener } from "@hono/node-server";
+import { createNodeWebSocket } from "@hono/node-ws";
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { listenAddress } from "../config.js";
@@ -12,8 +13,27 @@ import { appRoutes } from "./routes/apps.js";
 import { connectionRoutes } from "./routes/connections.js";
 import { consentRoutes } from "./routes/consent.js";
 import { loginRoutes } from "./routes/login.js";
+import { logsSseRoutes } from "./routes/logs-sse.js";
 import { setupRoutes } from "./routes/setup.js";
 import { staticRoutes } from "./routes/static.js";
+import { terminalWsRoutes } from "./routes/terminal-ws.js";
+
+type InjectWebSocket = ReturnType<typeof createNodeWebSocket>["injectWebSocket"];
+/** WebSocket upgrade hooks per app, attached to the Node server in `startServer`. */
+const wsInjectors = new WeakMap<Hono<AppEnv>, InjectWebSocket>();
+
+const CSP = {
+  defaultSrc: ["'self'"],
+  scriptSrc: ["'self'"],
+  styleSrc: ["'self'"],
+  imgSrc: ["'self'", "data:"],
+  frameAncestors: ["'none'"],
+  formAction: ["'self'"],
+};
+const strictHeaders = secureHeaders({ contentSecurityPolicy: CSP });
+/** xterm.js sizes its DOM renderer with injected <style> elements, so the terminal page allows inline styles. */
+const terminalHeaders = secureHeaders({ contentSecurityPolicy: { ...CSP, styleSrc: ["'self'", "'unsafe-inline'"] } });
+const TERMINAL_PAGE = /^\/apps\/[^/]+\/terminal$/;
 
 /** Build the Hono app. Separate from `startServer` so tests can call `app.request()`. */
 export function createApp(deps: Deps): Hono<AppEnv> {
@@ -23,18 +43,9 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     c.set("deps", deps);
     await next();
   });
-  app.use(
-    secureHeaders({
-      contentSecurityPolicy: {
-        defaultSrc: ["'self'"],
-        scriptSrc: ["'self'"],
-        styleSrc: ["'self'"],
-        imgSrc: ["'self'", "data:"],
-        frameAncestors: ["'none'"],
-        formAction: ["'self'"],
-      },
-    }),
-  );
+  app.use((c, next) => (TERMINAL_PAGE.test(c.req.path) ? terminalHeaders(c, next) : strictHeaders(c, next)));
+  const ws = createNodeWebSocket({ app });
+  wsInjectors.set(app, (server) => ws.injectWebSocket(server));
 
   app.get("/healthz", (c) => c.text("ok"));
   app.route("/", staticRoutes);
@@ -48,6 +59,9 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   app.route("/", loginRoutes);
   app.route("/", consentRoutes);
   app.route("/", connectionRoutes);
+  // Ahead of appRoutes: its requireAdmin on /apps/* redirects, but a WebSocket needs a plain 401.
+  app.route("/", terminalWsRoutes(ws.upgradeWebSocket));
+  app.route("/", logsSseRoutes);
 
   app.route("/", appRoutes);
 
@@ -73,6 +87,7 @@ export async function startServer(app: Hono<AppEnv>, deps: Deps): Promise<Server
     // The Hono listener handles its own errors; it never rejects.
     else void listener(req, res);
   });
+  wsInjectors.get(app)?.(server);
   const { hostname, port } = listenAddress(deps.config);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

@@ -19,6 +19,8 @@ export function Layout({ title, logoutCsrf, children }: LayoutProps) {
         <meta name="htmx-config" content='{"includeIndicatorStyles":false}' />
         <link rel="stylesheet" href={assetUrl("app.css")} />
         <script src={assetUrl("htmx.min.js")} defer></script>
+        <script src={assetUrl("htmx-ext-sse.js")} defer></script>
+        <script src={assetUrl("ui.js")} defer></script>
       </head>
       <body>
         <header class="topbar">

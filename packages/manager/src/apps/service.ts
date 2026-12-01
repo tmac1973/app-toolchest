@@ -14,6 +14,7 @@ import { ensureImage, type TemplateRegistry } from "../templates/registry.js";
 import { AgentClient } from "./agent-client.js";
 import { appPaths, containerName } from "./paths.js";
 import { allocatePorts } from "./ports.js";
+import { openTerminal, type Terminal } from "./terminal.js";
 
 export const DEFAULT_TEMPLATE = "web-pocketbase";
 const HEALTHY_TIMEOUT_MS = 300_000;
@@ -172,6 +173,14 @@ export class AppService {
       ...(opts.cwd ? { cwd: opts.cwd } : {}),
       timeoutMs: (opts.timeoutSec + 15) * 1000,
     });
+  }
+
+  /** An interactive login shell in a running app's container, for the web terminal. */
+  async openTerminal(name: string): Promise<Terminal> {
+    const view = this.get(name);
+    if (!view) throw new AppError(404, `No app named "${name}".`);
+    if (view.status !== "running") throw new AppError(409, `App "${name}" is ${view.status}; start it first.`);
+    return openTerminal(this.d.runtime, containerName(name));
   }
 
   async restart(name: string, actor: string): Promise<AppView> {

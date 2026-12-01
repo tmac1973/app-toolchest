@@ -9,12 +9,20 @@ import type { AppEnv } from "../context.js";
 const STATIC_DIR = new URL("../../../static/", import.meta.url);
 
 /** Only these files are served. No directory listing, no path input reaches the filesystem. */
+const JS = "text/javascript; charset=utf-8";
+const CSS = "text/css; charset=utf-8";
 const FILES = {
-  "htmx.min.js": "text/javascript; charset=utf-8",
-  "app.css": "text/css; charset=utf-8",
+  "htmx.min.js": JS,
+  "htmx-ext-sse.js": JS,
+  "ui.js": JS,
+  "terminal.js": JS,
+  "app.css": CSS,
+  "xterm/xterm.js": JS,
+  "xterm/addon-fit.js": JS,
+  "xterm/xterm.css": CSS,
 } as const satisfies Record<string, string>;
 
-type AssetName = keyof typeof FILES;
+export type AssetName = keyof typeof FILES;
 
 function isAsset(name: string): name is AssetName {
   return Object.hasOwn(FILES, name);
@@ -38,8 +46,8 @@ export function assetUrl(file: AssetName): string {
 
 export const staticRoutes = new Hono<AppEnv>();
 
-staticRoutes.get("/static/:file", async (c) => {
-  const file = c.req.param("file");
+staticRoutes.get("/static/*", async (c) => {
+  const file = c.req.path.slice("/static/".length);
   if (!isAsset(file)) return c.notFound();
   const type = FILES[file];
   let body = cache.get(file);

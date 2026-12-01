@@ -338,3 +338,76 @@ label.check input {
   color: var(--text);
   text-decoration: none;
 }
+
+a.button {
+  display: inline-block;
+  padding: 8px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  color: var(--accent);
+  text-decoration: none;
+  font-size: 0.95rem;
+}
+
+.log-view {
+  margin-top: 12px;
+  height: 360px;
+  overflow-y: auto;
+  background: #0d1117;
+  color: #d6dde6;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.log-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-meta {
+  color: #7d8896;
+}
+
+.log-stderr {
+  color: #ffb4a8;
+}
+
+.log-note {
+  color: #e8c66b;
+  font-style: italic;
+}
+
+body.terminal-page {
+  margin: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: #0d1117;
+  color: #d6dde6;
+}
+
+.terminal-bar {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+  border-bottom: 1px solid #2c323b;
+}
+
+.terminal-bar a {
+  color: #8fb0ff;
+}
+
+#terminal {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 0 0 6px;
+}
+
+@media (max-width: 640px) {
+  .terminal-bar .muted {
+    display: none;
+  }
+}
