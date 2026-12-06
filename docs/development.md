@@ -86,6 +86,8 @@ pnpm docs:dev
 3. Open a pull request and fill in the template's checklist.
 4. Merge once both CI jobs (**Typecheck, lint, unit tests, build, docs** and **Podman integration tests**) pass and the branch is up to date with `main`. Open review threads have to be resolved first.
 
+Pull requests are squash-merged: each one becomes a single commit on `main`, titled with the pull request's title, so write that title as a Conventional Commit. GitHub deletes the branch after the merge.
+
 Direct pushes, force pushes and deleting `main` are blocked. The docs site deploys when the pull request merges.
 
 ## Commits
