@@ -13,10 +13,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  CADDY_VERSION: "2.11.9"
-  CADDY_SHA512: 0e85544340290a16ce4bfb76fe7d65e9de1bf3a6e67f5ccfff30b30d27ea4c73e078077b7bf3e58ae60b6b12e44327705287059c775bca5782e8ee85ea7edd75
-
 jobs:
   checks:
     name: Typecheck, lint, unit tests, build, docs
@@ -58,13 +54,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Install Chromium's system libraries
         run: pnpm --filter @toolchest/manager exec playwright install-deps chromium
-      - name: Install Caddy ${{ env.CADDY_VERSION }}
+      # The same pinned, checksum-verified Caddy that scripts/install.sh installs.
+      - name: Install Caddy from deploy/caddy.pin
         run: |
-          curl -fsSLo "$RUNNER_TEMP/caddy.tar.gz" \
-            "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_linux_amd64.tar.gz"
-          echo "${CADDY_SHA512}  $RUNNER_TEMP/caddy.tar.gz" | sha512sum -c -
-          sudo tar -xzf "$RUNNER_TEMP/caddy.tar.gz" -C /usr/local/bin caddy
-          caddy version
+          scripts/fetch-caddy.sh "$RUNNER_TEMP/caddy"
+          echo "$RUNNER_TEMP/caddy" >> "$GITHUB_PATH"
       - name: Start the rootless Podman API socket
         run: |
           podman version

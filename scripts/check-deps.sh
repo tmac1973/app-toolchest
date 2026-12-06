@@ -15,7 +15,6 @@ set -uo pipefail
 
 NODE_MIN=26
 PODMAN_MIN=4.9
-CADDY_MIN=2.7
 
 # Libraries Playwright's headless Chromium links against that minimal installs
 # lack, plus one font family so screenshots show text.
@@ -75,24 +74,6 @@ node_hint() {
   esac
 }
 
-caddy_hint() {
-  case "$FAMILY" in
-    apt)
-      echo "Debian and Ubuntu ship Caddy 2.6. Install it from Caddy's own apt repository:"
-      echo "  https://caddyserver.com/docs/install#debian-ubuntu-raspbian"
-      ;;
-    dnf)
-      if [ "$IS_FEDORA" = 1 ]; then
-        echo "Install it with: sudo dnf install caddy"
-      else
-        echo "Install it from Caddy's COPR repository:"
-        echo "  sudo dnf install 'dnf-command(copr)' && sudo dnf copr enable @caddy/caddy && sudo dnf install caddy"
-      fi
-      ;;
-    *) echo "See https://caddyserver.com/docs/install" ;;
-  esac
-}
-
 check_system() {
   echo "Checking prerequisites ($DISTRO)"
 
@@ -113,27 +94,16 @@ check_system() {
     problem "pnpm is required." "Install it with: sudo npm install -g pnpm"
   fi
 
-  for tool in git curl; do
+  for tool in git curl tar; do
     if command -v "$tool" >/dev/null; then ok "$tool"; else problem "$tool is required." "$(pkg_hint "$tool")"; fi
   done
 
-  if command -v caddy >/dev/null; then
-    local v
-    v="$(version_of "$(caddy version 2>/dev/null)")"
-    if [ -n "$v" ] && ver_ge "$v" "$CADDY_MIN"; then
-      ok "caddy $v"
-    else
-      problem "Caddy $CADDY_MIN or newer is required (found ${v:-an unknown version})." "$(caddy_hint)"
-    fi
-    # Distribution packages start a system-wide Caddy whose admin API takes port 2019,
-    # the default for App Toolchest's own Caddy.
-    if systemctl is-active --quiet caddy.service 2>/dev/null; then
-      problem "A system-wide Caddy (caddy.service) is running. It holds port 2019, which App Toolchest's Caddy needs." \
-        "Stop and disable it with: sudo systemctl disable --now caddy" \
-        "(or set caddyAdmin and caddyPort in config.toml to free ports)."
-    fi
-  else
-    problem "Caddy $CADDY_MIN or newer is required (caddy not found)." "$(caddy_hint)"
+  # scripts/install.sh downloads its own Caddy. A system-wide one from a distribution
+  # package is still a problem: its admin API takes port 2019, App Toolchest's default.
+  if systemctl is-active --quiet caddy.service 2>/dev/null; then
+    problem "A system-wide Caddy (caddy.service) is running. It holds port 2019, which App Toolchest's Caddy needs." \
+      "Stop and disable it with: sudo systemctl disable --now caddy" \
+      "(or set caddyAdmin and caddyPort in config.toml to free ports)."
   fi
 
   if command -v podman >/dev/null; then

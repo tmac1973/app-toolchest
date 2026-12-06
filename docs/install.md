@@ -7,8 +7,7 @@ App Toolchest runs as two systemd **user** units on a Linux machine: the manager
 - Linux with systemd and a normal login session (the installer uses `systemctl --user`).
 - **Node.js 26** or newer, and **pnpm**.
 - **Podman 4.9** or newer, working rootless for your user. `podman info` should print `rootless: true`.
-- **Caddy 2.7** or newer on your `PATH`.
-- **git** and **curl**.
+- **git**, **curl** and **tar**.
 - The shared libraries that headless Chromium needs for preview screenshots. Desktop installs usually have them already; servers and minimal installs usually don't.
 - About 2 GB of disk for the template image, plus whatever your apps use.
 
@@ -24,12 +23,12 @@ It lists every problem at once, each with the command that fixes it on your dist
 
 The full integration test suite passes on each of these, and `scripts/check-deps.sh` knows their package names:
 
-| Distribution | Podman | Notes |
-| --- | --- | --- |
-| Debian 13 | 5.4 | Caddy from Caddy's apt repository |
-| Ubuntu 24.04, 26.04 | 4.9, 5.7 | Caddy from Caddy's apt repository |
-| Fedora 43 | 5.8 | |
-| Rocky Linux 9, 10 | 5.8, 6.1 | Caddy from Caddy's COPR repository |
+| Distribution | Podman |
+| --- | --- |
+| Debian 13 | 5.4 |
+| Ubuntu 24.04, 26.04 | 4.9, 5.7 |
+| Fedora 43 | 5.8 |
+| Rocky Linux 9, 10 | 5.8, 6.1 |
 
 Debian 12 and Ubuntu 22.04 ship Podman releases that are too old. Other distributions work if they meet the versions above; `scripts/check-deps.sh` just can't give you the exact package names.
 
@@ -41,12 +40,6 @@ No distribution ships Node.js 26 yet, so on all of them you install it from [Nod
 curl -fsSL https://deb.nodesource.com/setup_26.x | sudo bash -
 sudo apt install nodejs git curl podman uidmap slirp4netns passt
 sudo npm install -g pnpm
-```
-
-The Caddy in Debian's and Ubuntu's own repositories is 2.6, which is too old. Add [Caddy's apt repository](https://caddyserver.com/docs/install#debian-ubuntu-raspbian) and install `caddy` from there. That package starts a system-wide Caddy straight away, and its admin API takes port 2019, which App Toolchest's own Caddy needs. Turn it off:
-
-```bash
-sudo systemctl disable --now caddy
 ```
 
 Then the libraries for headless Chromium:
@@ -65,20 +58,6 @@ sudo dnf install nodejs git curl podman
 sudo npm install -g pnpm
 ```
 
-Fedora has a current Caddy in its own repositories:
-
-```bash
-sudo dnf install caddy
-```
-
-On Rocky Linux, AlmaLinux and RHEL, use Caddy's COPR repository instead:
-
-```bash
-sudo dnf install 'dnf-command(copr)'
-sudo dnf copr enable @caddy/caddy
-sudo dnf install caddy
-```
-
 Then the libraries for headless Chromium:
 
 ```bash
@@ -87,7 +66,15 @@ sudo dnf install nspr nss nss-util atk at-spi2-atk at-spi2-core dbus-libs libX11
   alsa-lib liberation-sans-fonts
 ```
 
-The first install downloads a headless Chromium (for preview screenshots) and builds the template image, which takes a few minutes.
+### Caddy
+
+You don't need to install Caddy. The installer downloads the release pinned in [`deploy/caddy.pin`](https://github.com/tmac1973/app-toolchest/blob/main/deploy/caddy.pin) from Caddy's GitHub releases, checks its SHA-512, and puts it in `<dataDir>/bin/caddy`. That way every install runs the exact Caddy that CI tests, whatever your distribution ships.
+
+To use a Caddy you installed yourself instead, pass its path: `scripts/install.sh --caddy /usr/bin/caddy`. It has to be 2.7 or newer; the Caddy in Debian's and Ubuntu's own repositories (2.6) is too old.
+
+If a distribution package already runs a system-wide Caddy (`caddy.service`), turn it off with `sudo systemctl disable --now caddy`. Its admin API takes port 2019, which App Toolchest's Caddy needs. `scripts/check-deps.sh` warns you about this.
+
+The first install downloads Caddy and a headless Chromium (for preview screenshots) and builds the template image, which takes a few minutes.
 
 ## Install
 
@@ -97,18 +84,18 @@ cd ~/app-toolchest
 scripts/install.sh
 ```
 
-The script checks the prerequisites (and stops with a list of fixes if anything is missing), checks that headless Chromium starts, turns on the Podman API socket, builds everything, builds the `web-pocketbase` template image, and installs and starts two units:
+The script checks the prerequisites (and stops with a list of fixes if anything is missing), checks that headless Chromium starts, turns on the Podman API socket, builds everything, downloads Caddy, builds the `web-pocketbase` template image, and installs and starts two units:
 
 | Unit | What it runs |
 | --- | --- |
-| `app-toolchest-caddy.service` | `caddy run --config <dataDir>/Caddyfile --resume` |
+| `app-toolchest-caddy.service` | `<dataDir>/bin/caddy run --config <dataDir>/Caddyfile --resume` |
 | `app-toolchest.service` | the manager, through `<dataDir>/bin/toolchest-manager` |
 
 It also runs `loginctl enable-linger $USER`, so the units keep running after you log out and start again at boot. If your system doesn't let you do that, the script prints the `sudo` command to run once. Pass `--no-linger` to skip it.
 
 When it finishes, open <http://localhost:8080/setup> and create the admin account. That's the only account; there is no sign-up.
 
-The install directory is the checkout you ran the script from, so don't delete it. To update, pull and run `scripts/install.sh` again. It rebuilds and restarts in place, and your apps and data stay where they are.
+The install directory is the checkout you ran the script from, so don't delete it. To update, pull and run `scripts/install.sh` again. It rebuilds and restarts in place, downloads a new Caddy if the pin changed, and your apps and data stay where they are.
 
 ## Configuration
 

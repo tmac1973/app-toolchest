@@ -23,7 +23,7 @@ pnpm install          # also downloads headless Chromium for the preview tools
 pnpm gate             # everything CI runs
 ```
 
-`pnpm gate` runs, in order: `typecheck`, `lint`, `test` (unit tests), `build`, and `test:podman` (integration tests against real containers). The Podman tests need rootless Podman with its API socket (`systemctl --user enable --now podman.socket`), Caddy 2.11 and git. On first run they build the template image, which takes a few minutes.
+`pnpm gate` runs, in order: `typecheck`, `lint`, `test` (unit tests), `build`, and `test:podman` (integration tests against real containers). The Podman tests need rootless Podman with its API socket (`systemctl --user enable --now podman.socket`), Caddy 2.7 or newer on your `PATH` (`scripts/fetch-caddy.sh ~/.local/bin` installs the pinned version) and git. On first run they build the template image, which takes a few minutes.
 
 To run the manager from source while you work on it:
 
@@ -43,7 +43,9 @@ If you have App Toolchest installed with `scripts/install.sh`, stop its units fi
 GitHub Actions runs on every push to `main` and on every pull request:
 
 - **Checks**: installs Chromium's libraries from the list in `scripts/check-deps.sh` and checks that Chromium starts (so the list can't quietly go stale), then typecheck, lint, unit tests, build, and a docs build (which fails on broken links).
-- **Podman integration**: the Podman tests on an Ubuntu 26.04 runner with Podman 5.
+- **Podman integration**: the Podman tests on an Ubuntu 26.04 runner with Podman 5, and the Caddy pinned in `deploy/caddy.pin`.
+
+Dependabot keeps the workflow actions current. It can't see Caddy: to bump it, change `deploy/caddy.pin` (the file says where the checksums come from) and the `caddy:` tag in `templates/web-pocketbase/image/Containerfile` together. A unit test fails if they disagree.
 
 The docs site is rebuilt and published to GitHub Pages on every push to `main`.
 

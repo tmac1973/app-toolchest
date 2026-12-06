@@ -4,7 +4,7 @@ This page takes you from nothing to a first app built by your coding agent. It a
 
 ## 1. Install
 
-Install the prerequisites (Node.js 26, pnpm, Podman, Caddy, git, and a few libraries for headless Chromium). [Installing](./install#what-you-need) has the commands for Debian, Ubuntu, Fedora and Rocky Linux, and `scripts/check-deps.sh` tells you what's still missing. Then:
+Install the prerequisites (Node.js 26, pnpm, Podman, git, and a few libraries for headless Chromium). The installer downloads Caddy itself. [Installing](./install#what-you-need) has the commands for Debian, Ubuntu, Fedora and Rocky Linux, and `scripts/check-deps.sh` tells you what's still missing. Then:
 
 ```bash
 git clone https://github.com/tmac1973/app-toolchest.git ~/app-toolchest

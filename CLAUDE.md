@@ -5,7 +5,7 @@ Self-hosted manager for web app containers that a coding agent drives through MC
 ## Commands
 
 - `pnpm gate`: typecheck, lint, unit tests, build, Podman integration tests. Run it before every commit that touches code.
-- `pnpm test` (unit only) and `pnpm test:podman` (needs rootless Podman with `podman.socket`, Caddy, git).
+- `pnpm test` (unit only) and `pnpm test:podman` (needs rootless Podman with `podman.socket`, Caddy on `PATH`, git).
 - `pnpm docs:gen`: regenerate `docs/reference/mcp-tools.md` from the MCP server.
 - `pnpm docs:build` / `pnpm docs:dev`: the VitePress site in `docs/`, published to GitHub Pages on push to `main`.
 - `pnpm check-audit <app>...`: what an agent did to an app.
@@ -28,6 +28,7 @@ User-facing docs (`docs/`, `README.md`, `AGENTS.md`) are written for publication
 - Conventional Commits (`feat(manager): …`, `fix(agent): …`, `docs: …`, `chore: …`, `ci: …`).
 - Commit with `git add -A -- . ':!.claude'`: `.claude/` holds local, machine-specific files and is never committed.
 - Exact dependency versions, no ranges, in the workspace packages.
+- Caddy's version and checksums live in `deploy/caddy.pin`; bump them there (the comment says how) together with the template Containerfile's `caddy:` tag. A unit test checks they match.
 - `pnpm-lock.yaml` must record pnpm itself (`packageManagerDependencies`), or CI's `pnpm install --frozen-lockfile` fails with `ERR_PNPM_FROZEN_LOCKFILE_WITH_OUTDATED_LOCKFILE`. The maintainer's global pnpm config has `pmOnFail: ignore`, which skips that entry, so after changing dependencies run `pnpm install --lockfile-only --config.pm-on-fail=download`.
 - Tests that run containers are `*.podman.test.ts`. They use their own data dir and ports, and must clean up their containers.
 

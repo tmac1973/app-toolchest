@@ -48,6 +48,6 @@ export default async function setup(): Promise<void> {
   await requireTool(
     "caddy",
     ["version"],
-    "Install Caddy 2.11.x (for example: sudo pacman -S caddy). Podman-lane tests start their own Caddy.",
+    "Put Caddy 2.7+ on PATH, for example the pinned one: scripts/fetch-caddy.sh ~/.local/bin. Podman-lane tests start their own Caddy.",
   );
 }

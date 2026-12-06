@@ -3,12 +3,14 @@
 # the manager and its host Caddy. Run it as the user who will own the apps,
 # not as root. Re-running it updates an existing install in place.
 #
-#   scripts/install.sh [--name NAME] [--config FILE] [--no-linger]
+#   scripts/install.sh [--name NAME] [--config FILE] [--caddy PATH] [--no-linger]
 #
 #   --name NAME     Unit name prefix (default app-toolchest). Lets a second,
 #                   test install run beside the main one.
 #   --config FILE   Config file (default ~/.config/app-toolchest/config.toml).
 #                   Its dataDir, ports and lanHost decide where things go.
+#   --caddy PATH    Run this Caddy binary (2.7 or newer) instead of
+#                   downloading the version pinned in deploy/caddy.pin.
 #   --no-linger     Do not run `loginctl enable-linger` (units then stop
 #                   when you log out and do not start at boot).
 set -euo pipefail
@@ -16,12 +18,14 @@ set -euo pipefail
 NAME=app-toolchest
 CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/app-toolchest/config.toml"
 LINGER=1
+CADDY_BIN=
 while [ $# -gt 0 ]; do
   case "$1" in
     --name) NAME="$2"; shift 2 ;;
     --config) CONFIG_FILE="$2"; shift 2 ;;
+    --caddy) CADDY_BIN="$(realpath -m "$2")"; shift 2 ;;
     --no-linger) LINGER=0; shift ;;
-    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -37,8 +41,14 @@ fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 
 step "Checking prerequisites"
 "$INSTALL_DIR/scripts/check-deps.sh" || exit 1
+if [ -n "$CADDY_BIN" ]; then
+  [ -x "$CADDY_BIN" ] || fail "--caddy $CADDY_BIN is not an executable file."
+  CADDY_VERSION_FOUND="$("$CADDY_BIN" version | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -n1)"
+  [ "$(printf '%s\n2.7\n' "$CADDY_VERSION_FOUND" | sort -V | head -n1)" = 2.7 ] ||
+    fail "--caddy: Caddy 2.7 or newer is required (found ${CADDY_VERSION_FOUND:-an unknown version})."
+  echo "caddy $CADDY_VERSION_FOUND from $CADDY_BIN"
+fi
 NODE_BIN="$(command -v node)"
-CADDY_BIN="$(command -v caddy)"
 
 step "Enabling the Podman API socket"
 systemctl --user enable --now podman.socket
@@ -62,6 +72,14 @@ echo "data dir:   $DATA_DIR"
 echo "public URL: $PUBLIC_URL"
 mkdir -p "$DATA_DIR/bin" "$DATA_DIR/caddy/config" "$DATA_DIR/caddy/data"
 chmod 700 "$DATA_DIR"
+
+if [ -n "$CADDY_BIN" ]; then
+  step "Using Caddy from $CADDY_BIN"
+else
+  step "Installing Caddy"
+  "$INSTALL_DIR/scripts/fetch-caddy.sh" "$DATA_DIR/bin"
+  CADDY_BIN="$DATA_DIR/bin/caddy"
+fi
 
 step "Building the template image (first run takes a few minutes)"
 pnpm --filter @toolchest/manager build-template web-pocketbase
