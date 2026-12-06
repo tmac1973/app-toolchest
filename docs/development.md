@@ -77,9 +77,20 @@ Preview the site locally with:
 pnpm docs:dev
 ```
 
+## Branches and pull requests
+
+`main` is protected. Every change, the maintainer's included, goes in through a pull request:
+
+1. Branch off `main` (`feat/…`, `fix/…`, `docs/…`, `ci/…`).
+2. Commit, run `pnpm gate`, and push the branch.
+3. Open a pull request and fill in the template's checklist.
+4. Merge once both CI jobs (**Typecheck, lint, unit tests, build, docs** and **Podman integration tests**) pass and the branch is up to date with `main`. Open review threads have to be resolved first.
+
+Direct pushes, force pushes and deleting `main` are blocked. The docs site deploys when the pull request merges.
+
 ## Commits
 
-Commit messages follow Conventional Commits: `feat(manager): …`, `fix(agent): …`, `docs: …`, `chore: …`. Keep `pnpm gate` green before pushing.
+Commit messages follow Conventional Commits: `feat(manager): …`, `fix(agent): …`, `docs: …`, `chore: …`, `ci: …`. Keep `pnpm gate` green before pushing.
 
 ## License
 
