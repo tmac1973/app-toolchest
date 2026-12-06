@@ -36,28 +36,21 @@ step() { printf '\n==> %s\n' "$*"; }
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 
 step "Checking prerequisites"
-[ "$(uname -s)" = Linux ] || fail "App Toolchest runs on Linux only."
-[ "$(id -u)" != 0 ] || fail "Run this as your normal user, not root. Podman runs rootless."
-command -v node >/dev/null || fail "Node.js 26 or newer is required (node not found)."
-NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
-[ "$NODE_MAJOR" -ge 26 ] || fail "Node.js 26 or newer is required (found $(node -v))."
-command -v pnpm >/dev/null || fail "pnpm is required. Install it with: corepack enable pnpm"
-command -v git >/dev/null || fail "git is required."
-command -v caddy >/dev/null || fail "caddy is required on PATH (https://caddyserver.com/docs/install)."
-command -v podman >/dev/null || fail "podman is required."
-[ "$(podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null)" = true ] ||
-  fail "podman must work rootless for this user (podman info failed or is not rootless)."
-systemctl --user show-environment >/dev/null 2>&1 || fail "No systemd user session. Log in normally (not with su) and retry."
+"$INSTALL_DIR/scripts/check-deps.sh" || exit 1
 NODE_BIN="$(command -v node)"
 CADDY_BIN="$(command -v caddy)"
-echo "node $(node -v), $(caddy version | cut -d' ' -f1) caddy, $(podman --version)"
 
 step "Enabling the Podman API socket"
 systemctl --user enable --now podman.socket
 
-step "Installing dependencies and building"
+step "Installing dependencies"
 cd "$INSTALL_DIR"
 pnpm install --frozen-lockfile
+
+step "Checking headless Chromium"
+"$INSTALL_DIR/scripts/check-deps.sh" --browser || exit 1
+
+step "Building"
 pnpm build
 
 step "Reading config from $CONFIG_FILE"

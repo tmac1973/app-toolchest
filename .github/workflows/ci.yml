@@ -32,8 +32,11 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Our own package list, not Playwright's, so CI notices when it falls behind Chromium.
       - name: Install Chromium's system libraries
-        run: pnpm --filter @toolchest/manager exec playwright install-deps chromium
+        run: sudo apt-get update && sudo apt-get install -y $(scripts/check-deps.sh --packages)
+      - name: Check that headless Chromium starts
+        run: scripts/check-deps.sh --browser
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test

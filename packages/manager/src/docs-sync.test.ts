@@ -7,7 +7,8 @@ import { makeDeps } from "./testing/stack.test-helper.js";
 
 /** The parts of docs/ that must follow the code. See docs/development.md. */
 
-const doc = (path: string) => readFileSync(fileURLToPath(new URL(`../../../docs/${path}`, import.meta.url)), "utf8");
+const repoFile = (path: string) => readFileSync(fileURLToPath(new URL(`../../../${path}`, import.meta.url)), "utf8");
+const doc = (path: string) => repoFile(`docs/${path}`);
 const deps = makeDeps();
 
 afterAll(async () => {
@@ -24,5 +25,19 @@ describe("docs stay in sync with the code", () => {
     const page = doc("configuration.md");
     const missing = Object.entries(ENV_KEYS).filter(([key, env]) => !page.includes(`\`${key}\``) || !page.includes(`\`${env}\``));
     expect(missing).toEqual([]);
+  });
+
+  it("docs/install.md shows the same Chromium package lists as scripts/check-deps.sh", () => {
+    const script = repoFile("scripts/check-deps.sh");
+    const list = (name: string) =>
+      (new RegExp(`^${name}="([^"]*)"`, "m").exec(script)?.[1] ?? "").split(/[\s\\]+/).filter(Boolean);
+    // Each install command in the docs, joined across its continuation lines.
+    const commands = doc("install.md").replace(/\\\n\s*/g, " ").split("\n");
+    for (const [name, prefix] of [["APT_BROWSER_PKGS", "sudo apt install "], ["DNF_BROWSER_PKGS", "sudo dnf install "]] as const) {
+      const pkgs = list(name);
+      expect(pkgs.length, name).toBeGreaterThan(10);
+      const documented = commands.find((line) => line.startsWith(prefix) && pkgs.every((p) => line.split(/\s+/).includes(p)));
+      expect(documented, `docs/install.md has a "${prefix}" line with every package in ${name}`).toBeDefined();
+    }
   });
 });

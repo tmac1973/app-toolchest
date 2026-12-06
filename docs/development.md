@@ -42,7 +42,7 @@ If you have App Toolchest installed with `scripts/install.sh`, stop its units fi
 
 GitHub Actions runs on every push to `main` and on every pull request:
 
-- **Checks**: typecheck, lint, unit tests, build, and a docs build (which fails on broken links).
+- **Checks**: installs Chromium's libraries from the list in `scripts/check-deps.sh` and checks that Chromium starts (so the list can't quietly go stale), then typecheck, lint, unit tests, build, and a docs build (which fails on broken links).
 - **Podman integration**: the Podman tests on an Ubuntu 26.04 runner with Podman 5.
 
 The docs site is rebuilt and published to GitHub Pages on every push to `main`.
@@ -55,7 +55,7 @@ The docs live in `docs/` and are published at <https://tmac1973.github.io/app-to
 | --- | --- |
 | an MCP tool (name, description, arguments, annotations) or the server instructions | run `pnpm docs:gen` and commit `docs/reference/mcp-tools.md`; also `templates/*/starter/AGENTS.md` if agents should use it differently |
 | a config key, default or environment variable | `docs/configuration.md` |
-| install, uninstall or the systemd units | `docs/install.md` |
+| install, uninstall, the systemd units, or a prerequisite and its minimum version | `docs/install.md` (and `scripts/check-deps.sh` for prerequisites) |
 | a template (stack, versions, rules, push or promote behaviour) | `docs/templates/<template>.md` and the template's `AGENTS.md` |
 | OAuth, grants or how clients connect | `docs/connect-harness.md` |
 | networking, Caddy or LAN behaviour | `docs/lan-access.md`, `docs/configuration.md` |
@@ -66,6 +66,7 @@ Some of this is enforced by tests, so CI fails when the docs fall behind:
 - `docs/reference/mcp-tools.md` must match the server's tool list exactly.
 - Every config key and its environment variable must appear in `docs/configuration.md`.
 - Every tool an agent uses after cloning must be mentioned in the template's `AGENTS.md`.
+- The Chromium package lists in `docs/install.md` must match the ones in `scripts/check-deps.sh`.
 - The docs build fails on any broken internal link.
 
 Preview the site locally with:

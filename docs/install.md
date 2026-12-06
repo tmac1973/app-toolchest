@@ -5,11 +5,87 @@ App Toolchest runs as two systemd **user** units on a Linux machine: the manager
 ## What you need
 
 - Linux with systemd and a normal login session (the installer uses `systemctl --user`).
-- **Node.js 26** or newer and **pnpm** (`corepack enable pnpm` is the easy way).
-- **Podman**, working rootless for your user. `podman info` should print `rootless: true`.
-- **Caddy** 2.8 or newer on your `PATH`.
-- **git**.
+- **Node.js 26** or newer, and **pnpm**.
+- **Podman 4.9** or newer, working rootless for your user. `podman info` should print `rootless: true`.
+- **Caddy 2.7** or newer on your `PATH`.
+- **git** and **curl**.
+- The shared libraries that headless Chromium needs for preview screenshots. Desktop installs usually have them already; servers and minimal installs usually don't.
 - About 2 GB of disk for the template image, plus whatever your apps use.
+
+To see what's missing before you start, run the same check the installer runs:
+
+```bash
+scripts/check-deps.sh
+```
+
+It lists every problem at once, each with the command that fixes it on your distribution.
+
+### Supported distributions
+
+The full integration test suite passes on each of these, and `scripts/check-deps.sh` knows their package names:
+
+| Distribution | Podman | Notes |
+| --- | --- | --- |
+| Debian 13 | 5.4 | Caddy from Caddy's apt repository |
+| Ubuntu 24.04, 26.04 | 4.9, 5.7 | Caddy from Caddy's apt repository |
+| Fedora 43 | 5.8 | |
+| Rocky Linux 9, 10 | 5.8, 6.1 | Caddy from Caddy's COPR repository |
+
+Debian 12 and Ubuntu 22.04 ship Podman releases that are too old. Other distributions work if they meet the versions above; `scripts/check-deps.sh` just can't give you the exact package names.
+
+No distribution ships Node.js 26 yet, so on all of them you install it from [NodeSource](https://github.com/nodesource/distributions) or [nodejs.org](https://nodejs.org/en/download). Node.js 26 no longer bundles corepack, so install pnpm with npm.
+
+### Debian and Ubuntu
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_26.x | sudo bash -
+sudo apt install nodejs git curl podman uidmap slirp4netns passt
+sudo npm install -g pnpm
+```
+
+The Caddy in Debian's and Ubuntu's own repositories is 2.6, which is too old. Add [Caddy's apt repository](https://caddyserver.com/docs/install#debian-ubuntu-raspbian) and install `caddy` from there. That package starts a system-wide Caddy straight away, and its admin API takes port 2019, which App Toolchest's own Caddy needs. Turn it off:
+
+```bash
+sudo systemctl disable --now caddy
+```
+
+Then the libraries for headless Chromium:
+
+```bash
+sudo apt install libnspr4 libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 \
+  libdbus-1-3 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 \
+  libxkbcommon0 libgbm1 libexpat1 libasound2t64 fonts-liberation
+```
+
+### Fedora, Rocky Linux and other RHEL-family systems
+
+```bash
+curl -fsSL https://rpm.nodesource.com/setup_26.x | sudo bash -
+sudo dnf install nodejs git curl podman
+sudo npm install -g pnpm
+```
+
+Fedora has a current Caddy in its own repositories:
+
+```bash
+sudo dnf install caddy
+```
+
+On Rocky Linux, AlmaLinux and RHEL, use Caddy's COPR repository instead:
+
+```bash
+sudo dnf install 'dnf-command(copr)'
+sudo dnf copr enable @caddy/caddy
+sudo dnf install caddy
+```
+
+Then the libraries for headless Chromium:
+
+```bash
+sudo dnf install nspr nss nss-util atk at-spi2-atk at-spi2-core dbus-libs libX11 libxcb \
+  libXcomposite libXdamage libXext libXfixes libXrandr libxkbcommon mesa-libgbm expat \
+  alsa-lib liberation-sans-fonts
+```
 
 The first install downloads a headless Chromium (for preview screenshots) and builds the template image, which takes a few minutes.
 
@@ -21,7 +97,7 @@ cd ~/app-toolchest
 scripts/install.sh
 ```
 
-The script checks the prerequisites, turns on the Podman API socket, builds everything, builds the `web-pocketbase` template image, and installs and starts two units:
+The script checks the prerequisites (and stops with a list of fixes if anything is missing), checks that headless Chromium starts, turns on the Podman API socket, builds everything, builds the `web-pocketbase` template image, and installs and starts two units:
 
 | Unit | What it runs |
 | --- | --- |
@@ -77,7 +153,8 @@ Without `--purge`, running `scripts/install.sh` again picks everything up where 
 
 ## Troubleshooting
 
-- **`podman must work rootless`**: run `podman info` and fix what it reports first. On most distributions that means installing `podman`, `slirp4netns` or `pasta`, and having entries for your user in `/etc/subuid` and `/etc/subgid`.
+- **`Podman must work rootless`**: run `podman info` and fix what it reports first. On most distributions that means installing `slirp4netns` or `passt`, and having entries for your user in `/etc/subuid` and `/etc/subgid`.
+- **`Chromium is missing shared libraries`**: install the packages the message lists (the same lists are above), then run `scripts/check-deps.sh --browser` to check again.
 - **The manager won't start**: `journalctl --user -u app-toolchest -n 50`. A port in use is the usual cause; change `listen`, `caddyPort` or `caddyAdmin`.
 - **Apps answer "No app here"**: the manager re-adds routes when it starts, so `systemctl --user restart app-toolchest` fixes routes lost some other way.
 - **Changed `caddyPort` or `lanHost`**: run the installer again. It rewrites the Caddyfile and clears Caddy's autosaved config so the change takes effect.

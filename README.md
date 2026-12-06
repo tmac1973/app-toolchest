@@ -18,7 +18,7 @@ The MVP ships one opinionated template: **Vite + TypeScript** on the front, **Po
 
 ## Quick start
 
-You need Linux with systemd, Node.js 26, pnpm, rootless Podman, Caddy and git.
+You need Linux with systemd, Node.js 26, pnpm, rootless Podman 4.9+, Caddy 2.7+ and git. Debian 13, Ubuntu 24.04+, Fedora and Rocky Linux 9+ are tested; [Installing](docs/install.md#what-you-need) has the package commands for each, and `scripts/check-deps.sh` tells you what's missing.
 
 ```bash
 git clone https://github.com/tmac1973/app-toolchest.git ~/app-toolchest
