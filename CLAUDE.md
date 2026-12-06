@@ -26,7 +26,7 @@ User-facing docs (`docs/`, `README.md`, `AGENTS.md`) are written for publication
 ## Conventions
 
 - Conventional Commits (`feat(manager): …`, `fix(agent): …`, `docs: …`, `chore: …`, `ci: …`).
-- `main` is protected: no direct pushes. Work on a branch (`feat/…`, `fix/…`, `docs/…`, `ci/…`), push it and open a pull request with `gh pr create`. It merges once both CI jobs pass and the branch is up to date with `main`.
+- `main` is protected: no direct pushes. Work on a branch (`feat/…`, `fix/…`, `docs/…`, `ci/…`), push it and open a pull request with `gh pr create`. It merges once both CI jobs pass and the branch is up to date with `main`. Merges are squash-only and the PR title becomes the commit on `main`, so make the title a Conventional Commit.
 - Commit with `git add -A -- . ':!.claude'`: `.claude/` holds local, machine-specific files and is never committed.
 - Exact dependency versions, no ranges, in the workspace packages.
 - Caddy's version and checksums live in `deploy/caddy.pin`; bump them there (the comment says how) together with the template Containerfile's `caddy:` tag. A unit test checks they match.
