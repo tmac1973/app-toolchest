@@ -10,7 +10,7 @@ import { MAIN, type RepoStore } from "../git/repos.js";
 import { aborted, NO_JOB, type JobContext } from "../jobs/types.js";
 import { AgentError, backupNameOf, type AgentClient } from "./agent-client.js";
 import { appPaths } from "./paths.js";
-import { AppError, type AppService } from "./service.js";
+import { AppError, notRunning, type AppService } from "./service.js";
 
 /** Releases kept on disk per app; older ones are pruned and their promotions expire. */
 export const KEEP_RELEASES = 5;
@@ -357,7 +357,7 @@ export class ReleaseService {
     const view = this.d.apps.get(app);
     if (!view) throw new AppError(404, `No app named "${app}".`);
     if (view.status !== "running") {
-      throw new AppError(409, `App "${app}" is ${view.status}; start it first.`);
+      throw notRunning(app, view.status);
     }
     return view;
   }

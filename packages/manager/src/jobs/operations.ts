@@ -1,7 +1,8 @@
 import type { BackupService } from "../apps/backups.js";
 import type { ReleaseService } from "../apps/releases.js";
-import { AppError, type AppService } from "../apps/service.js";
+import { AppError, notRunning, type AppService } from "../apps/service.js";
 import { promotionOut } from "../mcp/format.js";
+import type { UpgradeService } from "../apps/upgrade.js";
 import type { JobRequest, JobService, JobView } from "./service.js";
 import { JobFailure } from "./types.js";
 
@@ -14,7 +15,15 @@ export interface OperationDeps {
   apps: AppService;
   releases: ReleaseService;
   backups: BackupService;
+  upgrades: UpgradeService;
   jobs: JobService;
+}
+
+/** Owner only (UI). Refuses a second one while the first waits or runs. */
+export function startUpgrade(d: OperationDeps, who: Requester, app: string): JobView {
+  d.upgrades.check(app);
+  if (d.jobs.active(app).some((j) => j.type === "upgrade")) throw new AppError(409, `An upgrade of "${app}" is already waiting or running.`);
+  return d.jobs.start({ ...who, type: "upgrade", app }, async (job) => ({ ok: true, ...(await d.upgrades.upgrade(app, who.actor, job)) }));
 }
 
 export type Requester = Pick<JobRequest, "actor" | "clientId">;
@@ -88,5 +97,5 @@ export function startRestore(d: OperationDeps, who: Requester, app: string, back
 function requireRunning(d: OperationDeps, app: string): void {
   const view = d.apps.get(app);
   if (!view) throw new AppError(404, `No app named "${app}".`);
-  if (view.status !== "running") throw new AppError(409, `App "${app}" is ${view.status}; start it first.`);
+  if (view.status !== "running") throw notRunning(app, view.status);
 }

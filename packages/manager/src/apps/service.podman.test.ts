@@ -75,7 +75,7 @@ describe("AppService with real Podman and Caddy", () => {
     await runtime.stop(containerName(NAME), 5);
     expect((await runtime.inspect(containerName(NAME)))?.state).not.toBe("running");
 
-    const report = await reconcile(service, runtime, caddy, () => {});
+    const report = await reconcile(service, runtime, caddy, undefined, () => {});
     expect(report).toMatchObject({ started: [NAME], failed: [], routesSynced: true });
     expect((await runtime.inspect(containerName(NAME)))?.state).toBe("running");
     expect((await fetch(url(`${NAME}-preview`))).status).toBe(200);

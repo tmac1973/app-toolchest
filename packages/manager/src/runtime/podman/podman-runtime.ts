@@ -128,6 +128,10 @@ export class PodmanRuntime implements ContainerRuntime {
     });
   }
 
+  async rename(from: string, to: string): Promise<void> {
+    await this.client.json("POST", `/containers/${enc(from)}/rename`, { query: { name: to }, ok: [204] });
+  }
+
   async remove(name: string): Promise<void> {
     await this.client.json("DELETE", `/containers/${enc(name)}`, {
       query: { force: true, timeout: 5 },

@@ -3,7 +3,7 @@ import { audit } from "../audit.js";
 import type { Db } from "../db/index.js";
 import { backups } from "../db/schema.js";
 import { backupNameOf, type AgentClient } from "./agent-client.js";
-import { AppError, type AppService } from "./service.js";
+import { AppError, notRunning, type AppService } from "./service.js";
 
 export type BackupAgent = Pick<AgentClient, "backup" | "backups" | "restore" | "waitJob">;
 
@@ -93,7 +93,7 @@ export class BackupService {
   requireRunning(app: string): void {
     const view = this.d.apps.get(app);
     if (!view) throw new AppError(404, `No app named "${app}".`);
-    if (view.status !== "running") throw new AppError(409, `App "${app}" is ${view.status}; start it first.`);
+    if (view.status !== "running") throw notRunning(app, view.status);
   }
 }
 

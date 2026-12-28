@@ -26,6 +26,7 @@ beforeEach(() => {
   onStart = () => Promise.resolve();
   const runtime = {
     imageExists: () => Promise.resolve(true),
+    inspect: () => Promise.resolve(null),
     createContainer: () => Promise.resolve(),
     start: () => onStart(),
     remove: (name: string) => (calls.push(`remove ${name}`), Promise.resolve()),
@@ -76,7 +77,7 @@ describe("creating apps", () => {
   it("an app that was being created when the manager stopped is removed at the next start", async () => {
     await apps.reserve("half", "test");
     const runtime = { inspect: () => Promise.resolve(null) } as unknown as ContainerRuntime;
-    const report = await reconcile(apps, runtime, { syncAll: () => Promise.resolve() } as unknown as CaddyAdmin, () => {});
+    const report = await reconcile(apps, runtime, { syncAll: () => Promise.resolve() } as unknown as CaddyAdmin, undefined, () => {});
     expect(report.routesSynced).toBe(true);
     expect(calls).toContain("remove tc-app-half");
     expectGone("half");

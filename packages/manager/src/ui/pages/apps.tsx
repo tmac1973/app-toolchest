@@ -1,4 +1,4 @@
-import type { AppView } from "../../apps/service.js";
+import { isBusy, type AppView } from "../../apps/service.js";
 import { ErrorNote, Layout } from "../layout.js";
 
 export function StatusBadge({ status }: { status: AppView["status"] }) {
@@ -40,6 +40,14 @@ export function AppsPage({
                   </td>
                   <td>
                     <StatusBadge status={a.status} />
+                    {a.updateTo && !isBusy(a.status) && (
+                      <>
+                        {" "}
+                        <a class="badge badge-update" href={`/apps/${a.name}`} title={`Template ${a.templateVersion} → ${a.updateTo}`}>
+                          update
+                        </a>
+                      </>
+                    )}
                   </td>
                   <td>
                     <a href={a.urls.preview} target="_blank" rel="noopener">

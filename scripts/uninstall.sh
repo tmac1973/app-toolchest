@@ -53,6 +53,8 @@ if [ "$PURGE" = 1 ]; then
   for dir in "$DATA_DIR"/apps/*/; do
     [ -d "$dir" ] || continue
     podman rm -f "tc-app-$(basename "$dir")" >/dev/null 2>&1 || true
+    # Only there if an upgrade was interrupted.
+    podman rm -f "tc-old-$(basename "$dir")" >/dev/null 2>&1 || true
   done
   rm -rf -- "${DATA_DIR:?}"
   echo "Purged. The template images stay; remove them with: podman rmi \$(podman images -q localhost/toolchest/web-pocketbase)"

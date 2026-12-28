@@ -38,7 +38,8 @@ App Toolchest has four moving parts: a manager, a host Caddy, one container per 
 - **Releases.** Promote backs up PocketBase, builds the commit (`npm run build`) in a separate directory, and only switches live if the build passes. The newest five builds are kept for rollback.
 - **Headless browser.** Playwright Chromium for `preview_screenshot` and `preview_console`. Pages may only navigate within the app's own preview and live hosts.
 - **SQLite.** Apps, ports, tokens, OAuth clients and grants, promotions, backups, jobs and the audit log, through Drizzle.
-- **Reconcile.** On start, containers that should run are started and Caddy's routes are re-synced, so a reboot or a Caddy restart heals itself.
+- **Upgrades.** An app moves to a newer template version only when the owner asks for it in the web UI. The upgrade job stops the container, copies the app's files, renames the old container to `tc-old-<app>` and creates a new one with the same ports, directories and secrets. Once the new one is healthy, its version is stored and the old container and the copy are removed. Any failure before that point puts both back.
+- **Reconcile.** On start, interrupted upgrades are finished if the new version was already stored and undone otherwise. Then containers that should run are started and Caddy's routes are re-synced, so a reboot or a Caddy restart heals itself.
 
 The manager talks to Podman through its REST API socket (`$XDG_RUNTIME_DIR/podman/podman.sock`) and to Caddy through its admin API.
 

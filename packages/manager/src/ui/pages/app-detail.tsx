@@ -1,7 +1,7 @@
 import type { BackupView } from "../../apps/backups.js";
 import type { PromotionView } from "../../apps/releases.js";
 import { canCancel, isActive, type JobView } from "../../jobs/service.js";
-import type { AppView } from "../../apps/service.js";
+import { isBusy, type AppView } from "../../apps/service.js";
 import type { CommitInfo } from "../../git/repos.js";
 import type { GitTokenInfo } from "../../git/tokens.js";
 import type { LogFilter } from "../../http/routes/logs-sse.js";
@@ -11,7 +11,7 @@ import { StatusBadge } from "./apps.js";
 
 /** The status block. While the app is being created it re-fetches itself every 2 s. */
 export function AppStatusBlock({ app }: { app: AppView }) {
-  const polling = app.status === "creating" || app.status === "deleting";
+  const polling = isBusy(app.status);
   return (
     <div
       id="app-status"
@@ -56,6 +56,7 @@ const JOB_NAMES: Record<JobView["type"], string> = {
   restore: "Restore",
   restart: "Process restart",
   exec: "Command",
+  upgrade: "Upgrade",
 };
 
 function progress(job: JobView): string {
@@ -457,6 +458,28 @@ function BackupsCard({ app, csrf, live }: { app: AppView; csrf: string; live: Li
   );
 }
 
+function UpgradeCard({ app, csrf }: { app: AppView; csrf: string }) {
+  return (
+    <section class="card">
+      <h2>Upgrade</h2>
+      <p>
+        This app runs on version {app.templateVersion} of its template. Upgrading moves it to a new container with version{" "}
+        {app.updateTo}. Its code, data, URLs and connections stay the same.
+      </p>
+      <p class="muted">
+        {app.status === "running"
+          ? "The data is backed up first, and preview and live are down for up to a few minutes."
+          : "The app is started once to check it, then stopped again."}{" "}
+        If the new container doesn't work, the old one comes back with the files as they were.
+      </p>
+      <form method="post" action={`/apps/${app.name}/upgrade`}>
+        <input type="hidden" name="_csrf" value={csrf} />
+        <button type="submit">Upgrade to {app.updateTo}</button>
+      </form>
+    </section>
+  );
+}
+
 export function AppDetailPage({
   app,
   csrf,
@@ -478,7 +501,7 @@ export function AppDetailPage({
   /** The job started from this page. */
   focus?: string | undefined;
 }) {
-  const busy = app.status === "creating" || app.status === "deleting";
+  const busy = isBusy(app.status);
   return (
     <Layout title={app.name} logoutCsrf={csrf}>
       <p>
@@ -505,6 +528,12 @@ export function AppDetailPage({
           <dt>Template</dt>
           <dd>
             {app.template} {app.templateVersion}
+            {app.updateTo && (
+              <strong>
+                {" "}
+                · Update available: {app.templateVersion} → {app.updateTo}
+              </strong>
+            )}
           </dd>
           <dt>Preview commit</dt>
           <dd>
@@ -532,6 +561,7 @@ export function AppDetailPage({
         )}
       </section>
 
+      {app.updateTo && (app.status === "running" || app.status === "stopped") && <UpgradeCard app={app} csrf={csrf} />}
       {git && live && !busy && <LiveCard app={app} csrf={csrf} git={git} live={live} />}
       {git && !busy && <GitCard app={app} csrf={csrf} git={git} />}
       {live && !busy && <BackupsCard app={app} csrf={csrf} live={live} />}

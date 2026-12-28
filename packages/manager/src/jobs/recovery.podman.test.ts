@@ -11,7 +11,7 @@ import { loadConfig, type Config } from "../config.js";
 import { openDb, type Db } from "../db/index.js";
 import { apps, jobs } from "../db/schema.js";
 import { createRuntime } from "../runtime/index.js";
-import { freePort, startTestCaddy, waitFor } from "../testing/stack.test-helper.js";
+import { freePort, startTestCaddy, testPortRange, waitFor } from "../testing/stack.test-helper.js";
 
 /** The manager as its own process, so that it can really be killed in the middle of a create. */
 
@@ -51,7 +51,6 @@ const jobRows = () => db.select().from(jobs).orderBy(jobs.createdAt).all();
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "tc-recovery-"));
   const port = await freePort();
-  const block = 48000 + Math.floor(Math.random() * 100) * 10;
   env = {
     HOME: root,
     XDG_CONFIG_HOME: join(root, "config"),
@@ -60,7 +59,7 @@ beforeAll(async () => {
     TC_PUBLIC_URL: `http://127.0.0.1:${port}`,
     TC_CADDY_PORT: String(await freePort()),
     TC_CADDY_ADMIN: `http://127.0.0.1:${await freePort()}`,
-    TC_PORT_RANGE: `${block}-${block + 9}`,
+    TC_PORT_RANGE: testPortRange(),
   };
   config = loadConfig({ env: { ...process.env, ...env }, home: root, configFile: "/nonexistent.toml" });
   mkdirSync(config.dataDir, { recursive: true });

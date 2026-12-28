@@ -24,3 +24,8 @@ export function appPaths(dataDir: string, name: string): AppPaths {
 export function containerName(name: string): string {
   return `tc-app-${name}`;
 }
+
+/** Where an app's previous container waits during an upgrade. App containers are always `tc-app-…`, so no app's name can collide. */
+export function oldContainerName(name: string): string {
+  return `tc-old-${name}`;
+}

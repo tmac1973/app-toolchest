@@ -3,6 +3,7 @@ import type { BackupService } from "../apps/backups.js";
 import type { BrowserPool } from "../browser/pool.js";
 import type { SessionStore } from "../browser/sessions.js";
 import type { ReleaseService } from "../apps/releases.js";
+import type { UpgradeService } from "../apps/upgrade.js";
 import type { AppService } from "../apps/service.js";
 import type { JobService } from "../jobs/service.js";
 import type { FailureLimiter } from "../auth/rate-limit.js";
@@ -26,6 +27,7 @@ export interface Deps {
   pushes: PushHandler;
   releases: ReleaseService;
   backups: BackupService;
+  upgrades: UpgradeService;
   jobs: JobService;
   oauth: OAuthProvider;
   templates: TemplateRegistry;

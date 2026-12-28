@@ -96,6 +96,7 @@ export interface ContainerRuntime {
   start(name: string): Promise<void>;
   /** Stop with SIGTERM, then SIGKILL after `timeoutSec`. No error if already stopped. */
   stop(name: string, timeoutSec?: number): Promise<void>;
+  rename(from: string, to: string): Promise<void>;
   /** Force-remove. No error if it does not exist. */
   remove(name: string): Promise<void>;
   /** Returns null if the container does not exist. */

@@ -1,5 +1,6 @@
 import { containerName } from "./paths.js";
 import type { AppService } from "./service.js";
+import type { UpgradeService } from "./upgrade.js";
 import type { CaddyAdmin } from "../routing/caddy.js";
 import type { ContainerRuntime } from "../runtime/types.js";
 
@@ -12,17 +13,30 @@ export interface ReconcileReport {
 /**
  * Bring the world back in line with the DB after a manager (or host) restart:
  * apps marked running get their container started, interrupted creates are
- * removed so the name is free again, interrupted deletes are flagged, and Caddy's routes are resynced.
+ * removed so the name is free again, interrupted deletes are flagged,
+ * interrupted upgrades are finished or undone, and Caddy's routes are resynced.
  */
 export async function reconcile(
   service: AppService,
   runtime: ContainerRuntime,
   caddy: CaddyAdmin,
+  upgrades?: Pick<UpgradeService, "recover">,
   log: (line: string) => void = (l) => console.info(`[reconcile] ${l}`),
 ): Promise<ReconcileReport> {
   const report: ReconcileReport = { started: [], failed: [], routesSynced: false };
 
-  for (const app of service.list()) {
+  for (const { name } of service.list()) {
+    try {
+      const outcome = await upgrades?.recover(name);
+      if (outcome) log(`${name}: interrupted upgrade ${outcome}`);
+    } catch (err) {
+      report.failed.push({ name, error: (err as Error).message });
+      log(`${name}: could not recover an upgrade: ${(err as Error).message}`);
+      continue;
+    }
+    // Read it now: recovery, or somebody using the UI, may have changed it.
+    const app = service.get(name);
+    if (!app) continue;
     if (app.status === "creating") {
       await service.discard(app.name);
       log(`${app.name}: interrupted creation, removed`);

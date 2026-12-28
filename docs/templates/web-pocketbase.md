@@ -2,7 +2,7 @@
 
 Every app is created from a template: a container image plus a starter repository. The MVP ships one, `web-pocketbase` 1.1.0.
 
-An app keeps the image of the template version it was created with. A newer version applies to new apps only.
+New apps get the newest version. An existing app keeps the one it was created with until you [upgrade it](#upgrading-an-app).
 
 ## The stack
 
@@ -69,6 +69,21 @@ Rollback changes code only, never data. To bring data back, restore a backup fro
 - Commit `package-lock.json` together with `package.json`.
 - Keep `npm run build` passing.
 - Prefer typed tools over `app_exec`.
+
+## Upgrading an app
+
+When a newer template version is available, the app list shows an **update** badge and the app's page has an **Upgrade** button. Only you can start an upgrade; agents have no tool for it.
+
+An upgrade gives the app a new container. The repository, PocketBase data, live build, URLs, connections and git tokens stay as they are. This is what happens:
+
+1. The new image is built if this machine doesn't have it yet, which can take a few minutes. The app keeps running meanwhile.
+2. The PocketBase data is backed up, if the app is running.
+3. The app stops, and its files are copied. You need enough free disk space for that copy, although file systems such as Btrfs and XFS share the blocks.
+4. The new container starts and is checked. A stopped app is started for the check and then stopped again.
+
+If anything goes wrong, or you cancel, the old container and the files from step 3 come back. **Data written while the new container was being checked is lost in that case.** The same goes for an App Toolchest restart in the middle of an upgrade: it is undone at the next start, unless it had already succeeded.
+
+Pushes that arrive during an upgrade are applied when it ends. The files in the repository don't change, so an app keeps the `AGENTS.md` and starter code it was created with.
 
 ## Template versions
 

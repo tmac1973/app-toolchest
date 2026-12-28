@@ -1,10 +1,10 @@
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { and, desc, eq, like } from "drizzle-orm";
-import { AppError, SHELL_OFF } from "../../apps/service.js";
+import { AppError, isBusy, SHELL_OFF } from "../../apps/service.js";
 import { audit } from "../../audit.js";
 import { auditLog } from "../../db/schema.js";
-import { startBackup, startCreate, startPromote, startRestore, startRollback } from "../../jobs/operations.js";
+import { startBackup, startCreate, startPromote, startRestore, startRollback, startUpgrade } from "../../jobs/operations.js";
 import type { JobView } from "../../jobs/service.js";
 import { createGitToken, listGitTokens, revokeGitToken } from "../../git/tokens.js";
 import {
@@ -137,7 +137,7 @@ appRoutes.get("/apps/:name/status", (c) => {
     return c.body(null, 200);
   }
   // Once creation finishes, reload the whole page so the action buttons appear.
-  if (app.status !== "creating" && app.status !== "deleting") c.header("HX-Refresh", "true");
+  if (!isBusy(app.status)) c.header("HX-Refresh", "true");
   return c.html(<AppStatusBlock app={app} />);
 });
 
@@ -157,6 +157,15 @@ appRoutes.post("/apps/:name/jobs/:id/cancel", (c) => {
   jobs.cancel(job.id);
   audit(db, "admin", "job.cancel", name, { job: job.id, type: job.type });
   return toJob(c, name, job);
+});
+
+appRoutes.post("/apps/:name/upgrade", async (c) => {
+  const name = c.req.param("name");
+  try {
+    return toJob(c, name, startUpgrade(c.var.deps, ADMIN, name));
+  } catch (err) {
+    return detailOr404(c, name, (err as Error).message, errorStatus(err));
+  }
 });
 
 for (const action of ["start", "stop", "restart"] as const) {

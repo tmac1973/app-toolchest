@@ -27,7 +27,7 @@ export const sessions = sqliteTable(
   (t) => [index("sessions_expires_at").on(t.expiresAt)],
 );
 
-export const appStatuses = ["creating", "running", "stopped", "error", "deleting"] as const;
+export const appStatuses = ["creating", "running", "stopped", "error", "deleting", "upgrading"] as const;
 export type AppStatus = (typeof appStatuses)[number];
 
 export const apps = sqliteTable("apps", {
@@ -167,7 +167,7 @@ export const promotions = sqliteTable(
   (t) => [index("promotions_app").on(t.appName)],
 );
 
-export const jobTypes = ["create", "promote", "rollback", "backup", "restore", "restart", "exec"] as const;
+export const jobTypes = ["create", "promote", "rollback", "backup", "restore", "restart", "exec", "upgrade"] as const;
 export type JobType = (typeof jobTypes)[number];
 export const jobStatuses = ["queued", "running", "succeeded", "failed", "cancelled"] as const;
 export type JobStatus = (typeof jobStatuses)[number];
