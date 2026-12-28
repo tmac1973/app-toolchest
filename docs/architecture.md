@@ -51,7 +51,7 @@ Built from a template. The MVP has one, `web-pocketbase`: Vite + TypeScript on t
 
 ## Agent
 
-`packages/agent`, bundled into the image as one file. It supervises Vite, PocketBase and Caddy, keeps a ring buffer of their logs, and runs jobs (sync, build, activate, backup, restore) one at a time. The manager calls it on its loopback port with a per-app token. The agent never talks to the outside.
+`packages/agent`, bundled into the image as one file. It supervises Vite, PocketBase and Caddy, keeps a ring buffer of their logs, and runs jobs (sync, build, activate, backup, restore) one at a time. Up to 20 more can wait, and a job can be cancelled until the moment it switches the live release. The agent is part of the image, so an app keeps the agent it was created with; `features` in its status tells the manager what that agent supports. The manager calls it on its loopback port with a per-app token. The agent never talks to the outside.
 
 ## The edit loop
 

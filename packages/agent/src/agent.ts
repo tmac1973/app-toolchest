@@ -1,7 +1,7 @@
 import { cp, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Job, ProcessName, StatusResponse } from "@toolchest/shared/agent-api";
+import { agentFeatures, type Job, type ProcessName, type StatusResponse } from "@toolchest/shared/agent-api";
 import { processCommands, type AgentConfig } from "./config.js";
 import { hashFile, hashTrees, swapSymlink, symlinkTargetName, readText, writeAtomic } from "./files.js";
 import { JobFailed, JobQueue, type JobContext } from "./jobs.js";
@@ -79,6 +79,7 @@ export class Agent {
   }
 
   async shutdown(): Promise<void> {
+    this.jobs.cancelAll();
     await Promise.all(Object.values(this.procs).map((p) => p.stop()));
   }
 
@@ -89,6 +90,7 @@ export class Agent {
       lastJob: this.jobs.lastJob(),
       syncCommit: this.syncCommit,
       liveCommit: await symlinkTargetName(join(this.config.liveDir, "current")),
+      features: [...agentFeatures],
     };
   }
 
@@ -106,12 +108,12 @@ export class Agent {
     return this.jobs.enqueue("sync", (ctx) => this.sync(ctx, commit));
   }
 
-  enqueueBuild(commit: string, keep?: number): Job {
-    return this.jobs.enqueue("build", (ctx) => this.build(ctx, commit, keep));
+  enqueueBuild(commit: string, keep?: number, activate = true): Job {
+    return this.jobs.enqueue("build", (ctx) => this.build(ctx, commit, keep, activate));
   }
 
-  enqueueActivate(commit: string): Job {
-    return this.jobs.enqueue("activate", (ctx) => this.activate(ctx, commit));
+  enqueueActivate(commit: string, keep?: number): Job {
+    return this.jobs.enqueue("activate", (ctx) => this.activate(ctx, commit, keep));
   }
 
   enqueueBackup(reason: "promote" | "manual"): Job {
@@ -173,8 +175,16 @@ export class Agent {
     return true;
   }
 
-  /** Build `build/<sha>` and make it the live release. */
-  private async build(ctx: JobContext, commit: string, keep?: number): Promise<Record<string, unknown>> {
+  /**
+   * Build `build/<sha>` into `live/releases/<sha>` and, unless `activate` is
+   * false, make it the live release. Cancelling works up to the switch.
+   */
+  private async build(
+    ctx: JobContext,
+    commit: string,
+    keep: number | undefined,
+    activate: boolean,
+  ): Promise<Record<string, unknown>> {
     const dir = join(this.config.buildDir, commit);
     if ((await readText(join(dir, "package.json"))) === null) {
       throw new JobFailed(`build directory ${dir} has no package.json; the manager must check the commit out first`);
@@ -188,15 +198,29 @@ export class Agent {
     await mkdir(releases, { recursive: true });
     // build/ and live/ are separate mounts: copy into live/, then rename inside it.
     const tmp = join(releases, `.tmp-${commit}`);
-    await rm(tmp, { recursive: true, force: true });
-    await cp(dist, tmp, { recursive: true });
-    await rm(join(releases, commit), { recursive: true, force: true });
-    await rename(tmp, join(releases, commit));
+    ctx.checkpoint();
+    try {
+      await rm(tmp, { recursive: true, force: true });
+      await cp(dist, tmp, { recursive: true });
+      ctx.checkpoint();
+      await rm(join(releases, commit), { recursive: true, force: true });
+      await rename(tmp, join(releases, commit));
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+    ctx.checkpoint();
+    if (!activate) {
+      ctx.log(`release ${commit} is ready`);
+      return { commit, pruned: [] };
+    }
+    return this.goLive(ctx, commit, keep);
+  }
+
+  /** Point `current` at a release, then prune older ones if `keep` is given. */
+  private async goLive(ctx: JobContext, commit: string, keep?: number): Promise<Record<string, unknown>> {
     await swapSymlink(join(this.config.liveDir, "current"), join("releases", commit));
     ctx.log(`live now serves ${commit}`);
-
-    const pruned = keep ? await this.prune(ctx, keep, commit) : [];
-    return { commit, pruned };
+    return { commit, pruned: keep ? await this.prune(ctx, keep, commit) : [] };
   }
 
   /** Delete all but the `keep` newest releases (never the current one). */
@@ -219,12 +243,11 @@ export class Agent {
     return pruned;
   }
 
-  private async activate(ctx: JobContext, commit: string): Promise<Record<string, unknown>> {
+  private async activate(ctx: JobContext, commit: string, keep?: number): Promise<Record<string, unknown>> {
     const release = join(this.config.liveDir, "releases", commit);
     if (!(await isDir(release))) throw new JobFailed(`release ${commit} does not exist (it may have been pruned)`);
-    await swapSymlink(join(this.config.liveDir, "current"), join("releases", commit));
-    ctx.log(`live now serves ${commit}`);
-    return { commit };
+    ctx.checkpoint();
+    return this.goLive(ctx, commit, keep);
   }
 
   private async backup(ctx: JobContext, reason: "promote" | "manual"): Promise<Record<string, unknown>> {
@@ -236,9 +259,9 @@ export class Agent {
 
   private async restore(ctx: JobContext, name: string): Promise<Record<string, unknown>> {
     ctx.log(`restoring PocketBase backup ${name}`);
+    const askedAt = Date.now();
     await this.pb.restoreBackup(name);
-    // PocketBase restarts itself after a restore; give it a moment to go down.
-    await sleep(1000);
+    await this.waitForPocketBaseRestart(askedAt);
     await this.waitForPocketBase();
     await recordApplied(this.config.srcDir, this.config.pbData);
     ctx.log("PocketBase is back up");
@@ -259,6 +282,24 @@ export class Agent {
     await this.waitForPocketBase();
     this.pbTreeHash = treeHash;
     await recordApplied(this.config.srcDir, this.config.pbData);
+  }
+
+  /**
+   * PocketBase accepts a restore, unpacks the backup and then replaces its own
+   * process: same pid, and /api/health may never miss a beat. The line it
+   * prints at every start is the only sign that the data was replaced. A
+   * damaged backup is accepted too, but then no restart follows.
+   */
+  private async waitForPocketBaseRestart(since: number): Promise<void> {
+    const deadline = Date.now() + this.config.pbReadyTimeoutMs;
+    while (Date.now() < deadline) {
+      const lines = this.logs.query({ source: "pocketbase", since: since - 1 });
+      if (lines.some((l) => l.text.includes("Server started at"))) return;
+      await sleep(100);
+    }
+    throw new JobFailed(
+      `PocketBase did not restart within ${this.config.pbReadyTimeoutMs} ms of the restore; the backup may be damaged, or too large to unpack in that time`,
+    );
   }
 
   private async waitForPocketBase(): Promise<void> {

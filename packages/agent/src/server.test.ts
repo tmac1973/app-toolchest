@@ -2,9 +2,10 @@ import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Job, JobAccepted, LogsResponse, MigrationsResponse, StatusResponse } from "@toolchest/shared/agent-api";
+import { isFinished, Job, JobAccepted, LogsResponse, MigrationsResponse, StatusResponse } from "@toolchest/shared/agent-api";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makeEnv, SHA_A, TOKEN, type TestEnv } from "./env.test-helper.js";
+import { MAX_PENDING } from "./jobs.js";
 import { createAgentServer } from "./server.js";
 
 let env: TestEnv;
@@ -41,7 +42,7 @@ function call(method: string, path: string, body?: unknown, token: string | null
 async function waitJob(jobId: string) {
   for (;;) {
     const job = Job.parse(await (await call("GET", `/jobs/${jobId}`)).json());
-    if (job.status === "succeeded" || job.status === "failed") return job;
+    if (isFinished(job.status)) return job;
     await new Promise((r) => setTimeout(r, 25));
   }
 }
@@ -77,6 +78,7 @@ describe("routes", () => {
     expect(res.status).toBe(200);
     const status = StatusResponse.parse(await res.json());
     expect(status.processes.every((p) => p.state === "running")).toBe(true);
+    expect(status.features).toEqual(["cancel", "build-only"]);
   });
 
   it("POST /sync returns a job id that completes", async () => {
@@ -86,6 +88,27 @@ describe("routes", () => {
     const job = await waitJob(jobId);
     expect(job).toMatchObject({ type: "sync", status: "succeeded" });
     expect(StatusResponse.parse(await (await call("GET", "/status")).json()).syncCommit).toBe(SHA_A);
+  });
+
+  it("POST /jobs/:id/cancel cancels a job; a full queue answers 429", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const blocker = env.agent.jobs.enqueue("sync", () => gate);
+    const waiting = Array.from({ length: MAX_PENDING }, () => env.agent.jobs.enqueue("sync", async () => {}));
+
+    const refused = await call("POST", "/sync", { commit: SHA_A });
+    expect(refused.status).toBe(429);
+    expect(((await refused.json()) as { error: string }).error).toMatch(/too many jobs/);
+
+    const res = await call("POST", `/jobs/${waiting[0]!.id}/cancel`);
+    expect(res.status).toBe(200);
+    expect(Job.parse(await res.json())).toMatchObject({ status: "cancelled" });
+    expect((await call("POST", "/jobs/00000000-0000-0000-0000-000000000000/cancel")).status).toBe(404);
+
+    release();
+    await env.agent.jobs.idle();
+    const done = Job.parse(await (await call("POST", `/jobs/${blocker.id}/cancel`)).json());
+    expect(done.status).toBe("succeeded");
   });
 
   it("GET /logs filters by source and tail", async () => {

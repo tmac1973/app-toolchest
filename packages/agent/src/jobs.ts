@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type { Job, JobType } from "@toolchest/shared/agent-api";
+import { isFinished, type Job, type JobType } from "@toolchest/shared/agent-api";
 import type { LogStore } from "./logs.js";
 import { runCommand } from "./run.js";
 
 const LOG_TAIL = 200;
 const HISTORY = 50;
+/** Jobs that may wait behind the running one. */
+export const MAX_PENDING = 20;
 
 export class JobFailed extends Error {
   constructor(
@@ -16,11 +18,28 @@ export class JobFailed extends Error {
   }
 }
 
+/** Thrown inside a job body once its job has been cancelled. */
+export class JobCancelled extends Error {
+  constructor() {
+    super("cancelled");
+    this.name = "JobCancelled";
+  }
+}
+
+export class QueueFull extends Error {
+  constructor() {
+    super(`too many jobs are waiting (at most ${MAX_PENDING}); try again when some have finished`);
+    this.name = "QueueFull";
+  }
+}
+
 /** Handed to a job body: log lines and run commands into the job's log. */
 export interface JobContext {
   log(line: string, stream?: "stdout" | "stderr"): void;
-  /** Run a command; throws JobFailed on non-zero exit. */
+  /** Run a command; throws JobFailed on non-zero exit, JobCancelled if the job was cancelled. */
   run(argv: string[], cwd: string, what: string): Promise<void>;
+  /** Throws JobCancelled if the job was cancelled. Call before a step that must not happen then. */
+  checkpoint(): void;
 }
 
 export type JobBody = (ctx: JobContext) => Promise<Record<string, unknown> | void>;
@@ -28,6 +47,7 @@ export type JobBody = (ctx: JobContext) => Promise<Record<string, unknown> | voi
 interface Entry {
   job: Job;
   body: JobBody;
+  abort: AbortController;
   done: Promise<Job>;
   resolve: (job: Job) => void;
 }
@@ -45,7 +65,9 @@ export class JobQueue {
     private readonly env: NodeJS.ProcessEnv = process.env,
   ) {}
 
+  /** Throws QueueFull when too many jobs are waiting. */
   enqueue(type: JobType, body: JobBody): Job {
+    if (this.pending.length >= MAX_PENDING) throw new QueueFull();
     let resolve!: (job: Job) => void;
     const done = new Promise<Job>((r) => (resolve = r));
     const job: Job = {
@@ -60,7 +82,7 @@ export class JobQueue {
       startedAt: null,
       finishedAt: null,
     };
-    const entry: Entry = { job, body, done, resolve };
+    const entry: Entry = { job, body, abort: new AbortController(), done, resolve };
     this.entries.set(job.id, entry);
     this.order.push(job.id);
     while (this.order.length > HISTORY) {
@@ -80,7 +102,33 @@ export class JobQueue {
     return e ? snapshot(e.job) : null;
   }
 
-  /** Resolves when the job finishes (succeeded or failed). */
+  /**
+   * Cancel a job. A waiting one ends at once. A running one is told to stop
+   * and ends soon after; if it is already past its last checkpoint it
+   * finishes normally. A finished job is returned as it is.
+   */
+  cancel(id: string): Job | null {
+    const e = this.entries.get(id);
+    if (!e) return null;
+    if (e === this.current) {
+      e.abort.abort();
+    } else if (!isFinished(e.job.status)) {
+      this.pending = this.pending.filter((p) => p !== e);
+      e.job.status = "cancelled";
+      e.job.error = "cancelled";
+      e.job.finishedAt = Date.now();
+      e.resolve(e.job);
+    }
+    return snapshot(e.job);
+  }
+
+  /** Cancel everything that is waiting or running. */
+  cancelAll(): void {
+    for (const e of [...this.pending]) this.cancel(e.job.id);
+    if (this.current) this.cancel(this.current.job.id);
+  }
+
+  /** Resolves when the job finishes (succeeded, failed or cancelled). */
   async wait(id: string): Promise<Job> {
     const e = this.entries.get(id);
     if (!e) throw new Error(`Unknown job ${id}`);
@@ -116,11 +164,22 @@ export class JobQueue {
       job.logTail.push(line);
       if (job.logTail.length > LOG_TAIL) job.logTail.splice(0, job.logTail.length - LOG_TAIL);
     };
+    const checkpoint = () => {
+      if (entry.abort.signal.aborted) throw new JobCancelled();
+    };
     const ctx: JobContext = {
       log,
+      checkpoint,
       run: async (argv, cwd, what) => {
+        checkpoint();
         log(`$ ${argv.join(" ")}`);
-        const { exitCode } = await runCommand(argv, { cwd, env: this.env, onLine: (s, l) => log(l, s) });
+        const { exitCode } = await runCommand(argv, {
+          cwd,
+          env: this.env,
+          onLine: (s, l) => log(l, s),
+          signal: entry.abort.signal,
+        });
+        checkpoint();
         job.exitCode = exitCode;
         if (exitCode !== 0) throw new JobFailed(`${what} failed (exit ${exitCode})`, exitCode);
       },
@@ -131,7 +190,7 @@ export class JobQueue {
       job.result = result ?? null;
       job.status = "succeeded";
     } catch (err) {
-      job.status = "failed";
+      job.status = err instanceof JobCancelled ? "cancelled" : "failed";
       job.error = err instanceof Error ? err.message : String(err);
       if (err instanceof JobFailed && err.exitCode !== null) job.exitCode = err.exitCode;
       log(job.error, "stderr");

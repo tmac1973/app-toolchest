@@ -30,7 +30,7 @@ COPY --from=caddy /usr/bin/caddy /usr/local/bin/caddy
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY agent.mjs /opt/toolchest/agent.mjs
 
-LABEL io.toolchest.template="web-pocketbase" io.toolchest.template.version="1.0.0"
+LABEL io.toolchest.template="web-pocketbase" io.toolchest.template.version="1.1.0"
 
 WORKDIR /app/src
 EXPOSE 5173 8080 7070

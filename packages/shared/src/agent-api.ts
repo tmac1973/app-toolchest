@@ -23,8 +23,13 @@ export type ProcessStatus = z.infer<typeof ProcessStatus>;
 export const JobType = z.enum(["sync", "build", "activate", "backup", "restore"]);
 export type JobType = z.infer<typeof JobType>;
 
-export const JobStatus = z.enum(["queued", "running", "succeeded", "failed"]);
+export const JobStatus = z.enum(["queued", "running", "succeeded", "failed", "cancelled"]);
 export type JobStatus = z.infer<typeof JobStatus>;
+
+/** True once a job has ended, however it ended. */
+export function isFinished(status: JobStatus): boolean {
+  return status !== "queued" && status !== "running";
+}
 
 export const Job = z.object({
   id: z.string(),
@@ -43,6 +48,15 @@ export const Job = z.object({
 });
 export type Job = z.infer<typeof Job>;
 
+/**
+ * What this agent can do beyond the first release. Apps keep the agent of the
+ * image they were created with, so the manager must check before using these.
+ * - `cancel`: `POST /jobs/:id/cancel`.
+ * - `build-only`: `activate: false` on `/build`, `keep` on `/activate`.
+ */
+export const agentFeatures = ["cancel", "build-only"] as const;
+export type AgentFeature = (typeof agentFeatures)[number];
+
 export const StatusResponse = z.object({
   processes: z.array(ProcessStatus),
   currentJob: Job.nullable(),
@@ -51,6 +65,8 @@ export const StatusResponse = z.object({
   syncCommit: z.string().nullable(),
   /** Commit that `live/current` points at, or null if nothing is promoted. */
   liveCommit: z.string().nullable(),
+  /** See `agentFeatures`. Agents from before this field report none. */
+  features: z.array(z.string()).default([]),
 });
 export type StatusResponse = z.infer<typeof StatusResponse>;
 
@@ -64,10 +80,16 @@ export const BuildRequest = z.object({
   commit: CommitSha,
   /** Keep this many newest releases (the current one is always kept). */
   keep: z.number().int().min(1).max(100).optional(),
+  /** False: only prepare the release; live stays as it is and nothing is pruned. */
+  activate: z.boolean().default(true),
 });
 export type BuildRequest = z.infer<typeof BuildRequest>;
 
-export const ActivateRequest = z.object({ commit: CommitSha });
+export const ActivateRequest = z.object({
+  commit: CommitSha,
+  /** As for `BuildRequest`: prune older releases after the switch. */
+  keep: z.number().int().min(1).max(100).optional(),
+});
 export type ActivateRequest = z.infer<typeof ActivateRequest>;
 
 export const RestartRequest = z.object({ process: z.union([ProcessName, z.literal("all")]) });

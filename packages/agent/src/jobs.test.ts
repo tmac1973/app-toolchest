@@ -2,8 +2,9 @@ import { existsSync, mkdirSync, readFileSync, readlinkSync, writeFileSync, cpSyn
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { makeEnv, SHA_A, SHA_B, SHA_C, waitFor, writeSource, type TestEnv } from "./env.test-helper.js";
-import { JobQueue } from "./jobs.js";
+import { JobQueue, MAX_PENDING, QueueFull } from "./jobs.js";
 import { LogStore } from "./logs.js";
+import { runCommand } from "./run.js";
 import { migrationStatus } from "./migrations.js";
 
 describe("JobQueue", () => {
@@ -37,6 +38,75 @@ describe("JobQueue", () => {
     const done = await q.wait(job.id);
     expect(done).toMatchObject({ status: "failed", exitCode: 4, error: "the step failed (exit 4)" });
     expect(done.logTail).toEqual(expect.arrayContaining(["about to fail", "boom", "the step failed (exit 4)"]));
+  });
+
+  it("cancels a waiting job without running it", async () => {
+    const q = new JobQueue(new LogStore());
+    let release!: () => void;
+    const first = q.enqueue("sync", () => new Promise<void>((r) => (release = r)));
+    let ran = false;
+    const second = q.enqueue("build", () => Promise.resolve(void (ran = true)));
+    expect(q.cancel(second.id)).toMatchObject({ status: "cancelled", error: "cancelled" });
+    expect((await q.wait(second.id)).status).toBe("cancelled");
+    release();
+    await q.idle();
+    expect(ran).toBe(false);
+    expect((await q.wait(first.id)).status).toBe("succeeded");
+  });
+
+  it("cancelling a finished or unknown job changes nothing", async () => {
+    const q = new JobQueue(new LogStore());
+    const job = q.enqueue("sync", async () => {});
+    const done = await q.wait(job.id);
+    expect(q.cancel(job.id)).toEqual(done);
+    expect(q.cancel("nope")).toBeNull();
+  });
+
+  it("a job past its last checkpoint finishes normally", async () => {
+    const q = new JobQueue(new LogStore());
+    let release!: () => void;
+    const job = q.enqueue("activate", () => new Promise<void>((r) => (release = r)));
+    expect(q.cancel(job.id)?.status).toBe("running");
+    release();
+    expect((await q.wait(job.id)).status).toBe("succeeded");
+  });
+
+  it("refuses more than the allowed number of waiting jobs", async () => {
+    const q = new JobQueue(new LogStore());
+    let release!: () => void;
+    q.enqueue("sync", () => new Promise<void>((r) => (release = r)));
+    for (let i = 0; i < MAX_PENDING; i++) q.enqueue("sync", async () => {});
+    expect(() => q.enqueue("sync", async () => {})).toThrow(QueueFull);
+    release();
+    await q.idle();
+    expect(q.enqueue("sync", async () => {}).status).toBeDefined();
+    await q.idle();
+  });
+});
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+describe("runCommand", () => {
+  it("kills a command that ignores SIGTERM", async () => {
+    const abort = new AbortController();
+    let pid = 0;
+    const done = runCommand(["sh", "-c", "trap '' TERM; echo $$; while :; do sleep 0.05; done"], {
+      cwd: "/",
+      onLine: (_s, l) => (pid = Number(l)),
+      signal: abort.signal,
+      killAfterMs: 100,
+    });
+    await waitFor(() => pid > 0);
+    abort.abort();
+    expect((await done).exitCode).not.toBe(0);
+    await waitFor(() => !alive(pid));
   });
 });
 
@@ -189,6 +259,39 @@ describe("Agent jobs", { timeout: 20_000 }, () => {
       expect(existsSync(join(env.config.liveDir, "releases", SHA_B))).toBe(false);
     });
 
+    it("cancelling a build stops its whole process tree and leaves live alone", async () => {
+      env = await makeEnv();
+      prepareBuild(SHA_A);
+      await env.agent.jobs.wait(env.agent.enqueueBuild(SHA_A).id);
+      prepareBuild(SHA_B);
+      writeFileSync(join(env.config.buildDir, SHA_B, "HANG_BUILD"), "");
+      const job = env.agent.enqueueBuild(SHA_B);
+      const pidFile = join(env.config.buildDir, SHA_B, "pids");
+      await waitFor(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").includes(" "));
+      const pids = readFileSync(pidFile, "utf8").split(" ").map(Number);
+      expect(pids.every(alive)).toBe(true);
+
+      env.agent.jobs.cancel(job.id);
+      expect(await env.agent.jobs.wait(job.id)).toMatchObject({ status: "cancelled", error: "cancelled" });
+      await waitFor(() => !pids.some(alive));
+      expect(current()).toBe(join("releases", SHA_A));
+      expect(existsSync(join(env.config.liveDir, "releases", SHA_B))).toBe(false);
+    });
+
+    it("builds without going live, then activates and prunes", async () => {
+      env = await makeEnv();
+      prepareBuild(SHA_A);
+      prepareBuild(SHA_B);
+      await env.agent.jobs.wait(env.agent.enqueueBuild(SHA_A).id);
+      const built = await env.agent.jobs.wait(env.agent.enqueueBuild(SHA_B, 1, false).id);
+      expect(built).toMatchObject({ status: "succeeded", result: { commit: SHA_B, pruned: [] } });
+      expect(served()).toContain(SHA_A);
+
+      const act = await env.agent.jobs.wait(env.agent.enqueueActivate(SHA_B, 1).id);
+      expect(act).toMatchObject({ status: "succeeded", result: { commit: SHA_B, pruned: [SHA_A] } });
+      expect(served()).toContain(SHA_B);
+    });
+
     it("refuses to build a commit the manager did not check out", async () => {
       env = await makeEnv();
       const job = await env.agent.jobs.wait(env.agent.enqueueBuild(SHA_C).id);
@@ -241,5 +344,15 @@ describe("Agent jobs", { timeout: 20_000 }, () => {
     const restore = await env.agent.jobs.wait(env.agent.enqueueRestore(name).id);
     expect(restore.status).toBe("succeeded");
     expect(readFileSync(join(env.config.pbData, ".fake-pb-restores"), "utf8").trim()).toBe(name);
+  });
+
+  it("a restore that PocketBase accepts but never carries out fails", async () => {
+    env = await makeEnv();
+    await env.agent.boot();
+    await env.agent.jobs.idle();
+    writeFileSync(join(env.config.pbData, "backups", "bad.zip"), "junk");
+    const restore = await env.agent.jobs.wait(env.agent.enqueueRestore("bad.zip").id);
+    expect(restore).toMatchObject({ status: "failed" });
+    expect(restore.error).toMatch(/did not restart within 5000 ms.*may be damaged/);
   });
 });

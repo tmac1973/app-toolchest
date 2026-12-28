@@ -15,6 +15,7 @@ import {
 } from "@toolchest/shared/agent-api";
 import type { z } from "zod";
 import type { Agent } from "./agent.js";
+import { QueueFull } from "./jobs.js";
 import { migrationStatus } from "./migrations.js";
 import { PocketBaseError } from "./pocketbase.js";
 
@@ -73,6 +74,7 @@ export function createAgentServer(agent: Agent): Server {
   return createServer((req, res) => {
     void handle(agent, req, res).catch((err: unknown) => {
       if (err instanceof HttpError) return send(res, err.status, { error: err.message });
+      if (err instanceof QueueFull) return send(res, 429, { error: err.message });
       if (err instanceof PocketBaseError) return send(res, 502, { error: err.message });
       agent.logs.append("agent", "stderr", `control API error: ${(err as Error).message}`);
       send(res, 500, { error: (err as Error).message });
@@ -98,11 +100,11 @@ async function handle(agent: Agent, req: IncomingMessage, res: ServerResponse): 
     }
     case "POST /build": {
       const body = parse(BuildRequest, await readJson(req));
-      return accepted(agent.enqueueBuild(body.commit, body.keep).id);
+      return accepted(agent.enqueueBuild(body.commit, body.keep, body.activate).id);
     }
     case "POST /activate": {
       const body = parse(ActivateRequest, await readJson(req));
-      return accepted(agent.enqueueActivate(body.commit).id);
+      return accepted(agent.enqueueActivate(body.commit, body.keep).id);
     }
     case "POST /restart": {
       const body = parse(RestartRequest, await readJson(req));
@@ -134,9 +136,9 @@ async function handle(agent: Agent, req: IncomingMessage, res: ServerResponse): 
       return send(res, 200, await migrationStatus(agent.config.srcDir, agent.config.pbData));
   }
 
-  const jobMatch = /^GET \/jobs\/([0-9a-f-]{36})$/.exec(route);
+  const jobMatch = /^(?:GET \/jobs\/([0-9a-f-]{36})|POST \/jobs\/([0-9a-f-]{36})\/cancel)$/.exec(route);
   if (jobMatch) {
-    const job = agent.jobs.get(jobMatch[1]!);
+    const job = jobMatch[1] ? agent.jobs.get(jobMatch[1]) : agent.jobs.cancel(jobMatch[2]!);
     return job ? send(res, 200, job) : send(res, 404, { error: "unknown job" });
   }
 

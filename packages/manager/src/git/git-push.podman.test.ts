@@ -76,7 +76,7 @@ describe("git over smart HTTP", () => {
     const clone = await gitCli(root, "clone", repoUrl(token), work);
     expect(clone.code, clone.out).toBe(0);
     const log = await gitCli(work, "log", "--format=%an|%s");
-    expect(log.out.trim()).toBe("App Toolchest|chore: start from web-pocketbase 1.0.0");
+    expect(log.out.trim()).toBe("App Toolchest|chore: start from web-pocketbase 1.1.0");
     expect(readFileSync(join(work, "AGENTS.md"), "utf8")).toContain("App Toolchest");
   });
 
