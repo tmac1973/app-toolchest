@@ -50,7 +50,7 @@ One Caddy for the whole host, started from a generated Caddyfile and changed at 
 
 ## App containers
 
-Built from a [template](./templates/authoring), which declares its backend, processes and directories. Nothing else in the manager assumes a particular stack, except the `pb_*` tools and the PocketBase superuser it creates for apps on that backend. There are two templates. Both have Vite + TypeScript on the front and Caddy for the live site; `web-pocketbase` adds PocketBase for auth and data, and `static` has no backend. Each container gets three host ports on `127.0.0.1` (preview, live, agent) from the configured range, and bind mounts for the directories the template declares (source, live build, build cache and, with PocketBase, its data for preview and for live) under `<dataDir>/apps/<name>/`.
+Built from a [template](./templates/authoring), which declares its backend, processes and directories. Nothing else in the manager assumes a particular stack, except the `pb_*` and `db_query` tools and the PocketBase superuser it creates for apps on that backend. There are three templates. All have Vite + TypeScript on the front and Caddy for the live site; `web-pocketbase` adds PocketBase for auth and data, `node-sqlite` a Node server of the app's own with SQLite, and `static` has no backend. Each container gets three host ports on `127.0.0.1` (preview, live, agent) from the configured range, and bind mounts for the directories the template declares (source, live build, build cache and, with a backend, its data for preview and for live) under `<dataDir>/apps/<name>/`.
 
 ## Agent
 
@@ -60,7 +60,7 @@ What differs between backends sits in a driver (`packages/agent/src/backends/`):
 
 ### Going live
 
-Each release has two parts under `/app/live`: the static site in `releases/<sha>`, and the backend's code (for PocketBase, migrations and hooks) in `backend/<sha>`, where Caddy can't serve it. `current` points at the live site, and the live backend always runs the code that belongs to it.
+Each release has two parts under `/app/live`: the static site in `releases/<sha>`, and the backend's code (for PocketBase, migrations and hooks; for a Node server, its code, migrations and installed packages) in `backend/<sha>`, where Caddy can't serve it. `current` points at the live site, and the live backend always runs the code that belongs to it.
 
 A promote has to change three things together: site, backend code and data. The agent does it in one job (`backends/live-swap.ts`):
 
@@ -69,7 +69,7 @@ A promote has to change three things together: site, backend code and data. The 
 3. Start the backend with the new code, which applies migrations, and wait until it is healthy.
 4. Move `current`, then remove the marker and the copy.
 
-If anything fails or is cancelled before the marker is gone, the agent restores the copy, moves `current` back and starts the old code. If the container dies, the agent finds the marker when it boots and does the same. Until then its status reports the old commit as live. A rollback only swaps the code, so it needs neither marker nor copy. Without a backend, going live is just moving `current`.
+If anything fails or is cancelled before the marker is gone, the agent restores the copy, moves `current` back and starts the old code. If the container dies, the agent finds the marker when it boots and does the same. Until then its status reports the old commit as live. A rollback only swaps the code, so it needs neither marker nor copy. A restore on `node-sqlite` uses the same sequence with the backup's data. Without a backend, going live is just moving `current`.
 
 ## The edit loop
 

@@ -18,7 +18,7 @@ const AGENT_TOKEN = "agent-test-token";
 let root: string;
 let deps: TestDeps;
 let server: Server;
-let agentServer: Server;
+const agentServers: Server[] = [];
 let base: string;
 let client: Client;
 /** Requests the fake agent saw: "METHOD /path?query" and parsed bodies. */
@@ -46,7 +46,7 @@ const procs = (state: agentApi.ProcessState = "running") =>
 
 /** A stand-in for the in-container agent: canned answers, every request recorded. */
 function startFakeAgent(): Promise<number> {
-  agentServer = createServer((req, res) => {
+  const agentServer = createServer((req, res) => {
     let raw = "";
     req.on("data", (d: Buffer) => (raw += d.toString()));
     req.on("end", () => {
@@ -89,6 +89,8 @@ function startFakeAgent(): Promise<number> {
           });
         case "GET /pb/records":
           return send(200, { page: 1, perPage: 5, totalItems: 1, totalPages: 1, items: [{ id: "r1", title: "hi" }] });
+        case "POST /db/query":
+          return send(200, { columns: ["n"], rows: [{ n: 1 }], truncated: false });
         case "GET /pb/migrations":
           return send(200, { applied: ["1_a.js"], pending: ["2_b.js"] });
         default:
@@ -96,6 +98,7 @@ function startFakeAgent(): Promise<number> {
       }
     });
   });
+  agentServers.push(agentServer);
   return new Promise((r) => agentServer.listen(0, "127.0.0.1", () => r((agentServer.address() as AddressInfo).port)));
 }
 
@@ -138,6 +141,12 @@ beforeAll(async () => {
   insertAppRow(deps, "beta", "running");
   insertAppRow(deps, "gamma", "stopped");
   insertAppRow(deps, "simple", "running", "static");
+  insertAppRow(deps, "served", "running", "node-sqlite");
+  deps.db
+    .update(appsTable)
+    .set({ agentPort: await startFakeAgent(), agentTokenEnc: seal(deps.secretKey, AGENT_TOKEN) })
+    .where(eq(appsTable.name, "served"))
+    .run();
   const { accessToken } = await issueTestToken(deps, { apps: ["alpha", "gamma"] });
   client = await connect(accessToken);
 });
@@ -151,7 +160,7 @@ afterEach(() => {
 afterAll(async () => {
   await client.close();
   server.close();
-  agentServer.close();
+  for (const s of agentServers) s.close();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -362,8 +371,27 @@ describe("MCP runtime tools", () => {
     expect((await call("app_status", { app: "simple" }, c)).json).toMatchObject({ template: "static", backend: "none" });
     expect((await call("app_status", { app: "alpha" }, c)).json).toMatchObject({ backend: "pocketbase" });
     const { templates } = (await call("templates_list", {}, c)).json as { templates: { id: string; backend: string }[] };
-    expect(Object.fromEntries(templates.map((t) => [t.id, t.backend]))).toEqual({ "web-pocketbase": "pocketbase", static: "none" });
+    expect(Object.fromEntries(templates.map((t) => [t.id, t.backend]))).toEqual({ "web-pocketbase": "pocketbase", static: "none", "node-sqlite": "sqlite" });
     await c.close();
+  });
+
+  it("db_query passes the statement on, and only connections that can use it have it", async () => {
+    const c = await connect((await issueTestToken(deps, { apps: ["served", "simple"] })).accessToken);
+    const names = (await c.listTools()).tools.map((t) => t.name);
+    expect(names).toContain("db_query");
+    expect(names.filter((n) => n.startsWith("pb_"))).toEqual([]);
+    expect(c.getInstructions()).toContain("db_query");
+    seen.length = 0;
+    expect((await call("db_query", { app: "served", sql: "SELECT 1 AS n" }, c)).json).toEqual({ columns: ["n"], rows: [{ n: 1 }], truncated: false });
+    await call("db_query", { app: "served", sql: "SELECT 1 AS n", target: "live" }, c);
+    expect(seen.map((r) => r.body)).toEqual([
+      { target: "preview", sql: "SELECT 1 AS n" },
+      { target: "live", sql: "SELECT 1 AS n" },
+    ]);
+    expect((await call("db_query", { app: "simple", sql: "SELECT 1" }, c)).text).toContain("does not use SQLite (template static, backend none)");
+    expect((await call("db_query", { app: "alpha", sql: "SELECT 1" }, c)).text).toContain("Forbidden");
+    await c.close();
+    expect((await client.listTools()).tools.map((t) => t.name)).not.toContain("db_query");
   });
 
   it("app_exec cuts long output to its tail and reports timeouts", async () => {
@@ -439,6 +467,7 @@ describe("MCP runtime tools", () => {
 describe.each([
   ["web-pocketbase", "alpha"],
   ["static", "simple"],
+  ["node-sqlite", "served"],
 ])("AGENTS.md of %s", (template, app) => {
   let agentsMd: string;
   let client: Client;
@@ -453,7 +482,7 @@ describe.each([
   it("names only tools the server has", async () => {
     const { tools } = await client.listTools();
     const names = new Set(tools.map((t) => t.name));
-    const mentioned = [...agentsMd.matchAll(/`((?!job_id`)(?:app|apps|job|pb|preview)_[a-z_]+)`/g)].map((m) => m[1]!);
+    const mentioned = [...agentsMd.matchAll(/`((?!job_id`)(?:app|apps|db|job|pb|preview)_[a-z_]+)`/g)].map((m) => m[1]!);
     expect(mentioned.length).toBeGreaterThan(10);
     expect(mentioned.filter((n) => !names.has(n))).toEqual([]);
   });

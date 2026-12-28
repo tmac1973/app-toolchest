@@ -169,6 +169,21 @@ export type MigrationsResponse = z.infer<typeof MigrationsResponse>;
 export const DataTarget = z.enum(["preview", "live"]);
 export type DataTarget = z.infer<typeof DataTarget>;
 
+/** One read-only SQL statement on the database of a `sqlite` app. */
+export const DbQueryRequest = z.object({
+  target: DataTarget.default("preview"),
+  sql: z.string().min(1).max(10_000),
+});
+export type DbQueryRequest = z.infer<typeof DbQueryRequest>;
+
+export const DbQueryResponse = z.object({
+  columns: z.array(z.string()),
+  rows: z.array(z.record(z.string(), z.unknown())),
+  /** There were more rows than the limit allows. */
+  truncated: z.boolean(),
+});
+export type DbQueryResponse = z.infer<typeof DbQueryResponse>;
+
 export const RecordsQuery = z.object({
   collection: z.string().regex(/^[A-Za-z0-9_]+$/, "invalid collection name"),
   filter: z.string().max(2000).optional(),

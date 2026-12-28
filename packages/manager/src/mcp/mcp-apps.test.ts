@@ -157,6 +157,7 @@ describe("MCP server", () => {
     expect(deps.apps.get("fresh")).toBeNull();
     expect((await call(client, "templates_list")).json).toMatchObject({
       templates: [
+        { id: "node-sqlite", backend: "sqlite" },
         { id: "static", backend: "none" },
         { id: "web-pocketbase", title: "Web app with PocketBase", supports_empty: false },
       ],

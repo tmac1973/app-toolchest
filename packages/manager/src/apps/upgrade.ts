@@ -16,7 +16,7 @@ import { appPaths, containerName, oldContainerName, type AppPaths } from "./path
 import { AppError, type AppService, type AppView } from "./service.js";
 
 /** What the containers write to, as far as the app has it. `build` is scratch space and empty between promotes. */
-const DATA_DIRS = ["src", "pb_data", "pb_data_preview", "live"] as const satisfies MountName[];
+const DATA_DIRS = ["src", "pb_data", "pb_data_preview", "data", "data_preview", "live"] as const satisfies MountName[];
 
 /** Kept in the upgrade's job row, so a restarted manager knows how to finish or undo it. */
 interface UpgradeInfo extends Record<string, unknown> {

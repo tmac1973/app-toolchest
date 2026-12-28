@@ -20,8 +20,18 @@ export const Mounts = z.strictObject({
   /** PocketBase's live data; `pb_data_preview` is the preview's. */
   pb_data: containerPath.optional(),
   pb_data_preview: containerPath.optional(),
+  /** The same two for the `sqlite` backend. */
+  data: containerPath.optional(),
+  data_preview: containerPath.optional(),
 });
 export type MountName = keyof z.infer<typeof Mounts>;
+
+/** The data mounts of each backend: live first, then preview. */
+const DATA_MOUNTS: Record<Backend, MountName[]> = {
+  pocketbase: ["pb_data", "pb_data_preview"],
+  sqlite: ["data", "data_preview"],
+  none: [],
+};
 
 /** Every template has these; the agent runs them itself. */
 const COMMON_PROCESSES = ["vite", "caddy"];
@@ -46,9 +56,11 @@ export const TemplateManifest = z
     const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
     if (new Set(t.processes).size !== t.processes.length) issue("processes", "names must be unique");
     for (const p of COMMON_PROCESSES) if (!t.processes.includes(p)) issue("processes", `must include "${p}"`);
-    for (const mount of ["pb_data", "pb_data_preview"] as const) {
-      if ((t.backend === "pocketbase") !== (t.mounts[mount] !== undefined)) {
-        issue("mounts", `${mount} goes with backend "pocketbase", and only with it`);
+    for (const [backend, mounts] of Object.entries(DATA_MOUNTS)) {
+      for (const mount of mounts) {
+        if ((t.backend === backend) !== (t.mounts[mount] !== undefined)) {
+          issue("mounts", `${mount} goes with backend "${backend}", and only with it`);
+        }
       }
     }
   });

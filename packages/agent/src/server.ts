@@ -4,6 +4,7 @@ import {
   ActivateRequest,
   BackupRequest,
   BuildRequest,
+  DbQueryRequest,
   LogsQuery,
   RestartRequest,
   RestoreRequest,
@@ -107,6 +108,9 @@ async function handle(agent: Agent, req: IncomingMessage, res: ServerResponse): 
       const body = parse(RestoreRequest, await readJson(req));
       return accepted(agent.enqueueRestore(body.name).id);
     }
+    case "POST /db/query":
+      if (!agent.backend.query) break;
+      return send(res, 200, await agent.backend.query(parse(DbQueryRequest, await readJson(req))));
     case "POST /copy-data":
       return accepted(agent.enqueueCopyData().id);
   }

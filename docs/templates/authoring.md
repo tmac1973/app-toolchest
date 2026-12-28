@@ -18,13 +18,13 @@ templates/<id>/
 ```json
 {
   "id": "web-pocketbase",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "title": "Web app with PocketBase",
   "description": "Vite + TypeScript frontend with a PocketBase backend, served by Caddy.",
   "stack": "Vite + TypeScript frontend, and PocketBase for accounts, database, files and realtime.",
   "backend": "pocketbase",
   "processes": ["pocketbase-preview", "pocketbase-live", "vite", "caddy"],
-  "image": "localhost/toolchest/web-pocketbase:2.0.0",
+  "image": "localhost/toolchest/web-pocketbase:2.1.0",
   "ports": { "preview": 5173, "live": 8080, "agent": 7070 },
   "mounts": { "src": "/app/src", "pb_data": "/app/pb_data", "pb_data_preview": "/app/pb_data_preview", "live": "/app/live", "build": "/app/build" },
   "resources": { "memoryMb": 1024, "cpus": 1 }
@@ -41,7 +41,7 @@ templates/<id>/
 | `processes` | Every process the agent runs in the container. `vite` and `caddy` are always among them; the rest comes from the backend. |
 | `image` | The local image name. End it with the version. |
 | `ports` | The ports inside the container. |
-| `mounts` | Where the app's directories appear in the container. `src`, `live` and `build` are required. `pb_data` (live) and `pb_data_preview` belong to the `pocketbase` backend, and only to it. |
+| `mounts` | Where the app's directories appear in the container. `src`, `live` and `build` are required. `pb_data` (live) and `pb_data_preview` belong to the `pocketbase` backend, and `data` (live) and `data_preview` to `sqlite`; other backends can't have them. |
 | `resources` | Memory and CPU limits for each app. |
 
 The manager checks every manifest when it starts, and refuses to start if one is invalid.
@@ -50,13 +50,13 @@ The manager checks every manifest when it starts, and refuses to start if one is
 
 The agent in each container runs Vite and Caddy, installs dependencies and builds releases in the same way for every template. Whatever is specific to a backend lives in a driver, and `backend` picks it.
 
-| Backend | Data | Status |
-| --- | --- | --- |
-| `pocketbase` | Two PocketBases in the container, one for preview and one for live, each with its own data | Available |
-| `none` | None. Promotes skip the backup, and there is nothing to back up or restore. Used by [`static`](./static). | Available |
-| `sqlite` | A SQLite file used by the app's own server | Reserved; no driver yet |
+| Backend | Data |
+| --- | --- |
+| `pocketbase` | Two PocketBases in the container, one for preview and one for live, each with its own data |
+| `none` | None. Promotes skip the backup, and there is nothing to back up or restore. Used by [`static`](./static). |
+| `sqlite` | A directory with a SQLite database, used by the app's own Node server. The server runs twice, once for preview and once for live. Used by [`node-sqlite`](./node-sqlite), whose page describes [what the server must do](./node-sqlite#the-server). |
 
-An image whose backend has no driver won't start. To add one, implement `BackendDriver` from [`packages/agent/src/backends/types.ts`](https://github.com/tmac1973/app-toolchest/blob/main/packages/agent/src/backends/types.ts) and register it in `index.ts` beside it. The driver starts its processes, reacts to new code after a push, switches live to a release, says when it is ready, and makes and restores backups. Preview and live must have separate data, so that a push can never change what live users see. `live-swap.ts` has the sequence for going live safely.
+To add a backend, implement `BackendDriver` from [`packages/agent/src/backends/types.ts`](https://github.com/tmac1973/app-toolchest/blob/main/packages/agent/src/backends/types.ts) and register it in `index.ts` beside it. The driver starts its processes, reacts to new code after a push, switches live to a release, says when it is ready, and makes and restores backups. Preview and live must have separate data, so that a push can never change what live users see. `live-swap.ts` has the sequence for going live safely, and `server-process.ts` starts a server and waits for it.
 
 ## The image
 
@@ -106,6 +106,6 @@ App Toolchest builds an image only if its tag doesn't exist yet. While you work 
 
 ## Releasing a new version
 
-Raise `version` for every change to the image, the manifest or the agent, together with the tag in `image` and the version label in the Containerfile. New apps get the new version. Existing apps keep the image they were created with until their owner [upgrades them](./web-pocketbase#upgrading-an-app).
+Raise `version` for every change to the image, the manifest or the parts of the agent that the template uses, together with the tag in `image` and the version label in the Containerfile. New apps get the new version. Existing apps keep the image they were created with until their owner [upgrades them](./web-pocketbase#upgrading-an-app).
 
 The manager therefore has to work with agents of every earlier version. The agent's status lists the optional `features` it supports, so check those before relying on something new.

@@ -14,6 +14,8 @@ export function appPaths(dataDir: string, name: string): AppPaths {
     src: join(root, "src"),
     pb_data: join(root, "pb_data"),
     pb_data_preview: join(root, "pb_data_preview"),
+    data: join(root, "data"),
+    data_preview: join(root, "data_preview"),
     live: join(root, "live"),
     build: join(root, "build"),
   };

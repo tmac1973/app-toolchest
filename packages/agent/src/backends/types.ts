@@ -1,4 +1,4 @@
-import type { ActivateMode, BackupInfo, BackupReason } from "@toolchest/shared/agent-api";
+import type { ActivateMode, BackupInfo, BackupReason, DbQueryRequest, DbQueryResponse } from "@toolchest/shared/agent-api";
 import type { z } from "zod";
 import type { JobContext } from "../jobs.js";
 import type { ManagedProcess } from "../supervisor.js";
@@ -23,7 +23,7 @@ export interface BackendDriver {
   /** Restart one of `processes()` and wait until it is ready. */
   restart(process: string): Promise<void>;
   /** Keep the server code of a build (checked out at `dir`), to run when `commit` goes live. */
-  packageRelease(commit: string, dir: string): Promise<void>;
+  packageRelease(ctx: JobContext, commit: string, dir: string): Promise<void>;
   /** Forget a pruned release. */
   dropRelease(commit: string): Promise<void>;
   /** Switch live, both the site (`live/current`) and the server, to a release. If it throws, live is as before. */
@@ -37,6 +37,8 @@ export interface BackendDriver {
   copyLiveToPreview(ctx: JobContext): Promise<void>;
   /** Answer a read-only `GET` route of its own, or undefined if it has no such route. */
   read?(path: string, query: Record<string, string>): Promise<unknown> | undefined;
+  /** Run a read-only SQL statement, for backends with a SQL database. */
+  query?(request: DbQueryRequest): Promise<DbQueryResponse>;
   shutdown(): Promise<void>;
 }
 

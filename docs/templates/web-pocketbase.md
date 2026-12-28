@@ -1,6 +1,6 @@
 # The web-pocketbase template
 
-Every app is created from a template: a container image plus a starter repository. `web-pocketbase` 2.0.0 is the default, for apps with accounts or data. For games and tools that store nothing on the server, there is the lighter [`static`](./static) template. You can also [write your own](./authoring).
+Every app is created from a template: a container image plus a starter repository. `web-pocketbase` 2.1.0 is the default, for apps with accounts or data. For games and tools that store nothing on the server, there is the lighter [`static`](./static) template, and [`node-sqlite`](./node-sqlite) is for apps that need server code of their own. You can also [write your own](./authoring).
 
 New apps get the newest version. An existing app keeps the one it was created with until you [upgrade it](#upgrading-an-app).
 
@@ -104,6 +104,7 @@ The upgraded app keeps its old `AGENTS.md`, which still describes shared data. A
 
 | Version | Changes |
 | --- | --- |
+| 2.1.0 | The container's agent shares more of its code with the other templates. Nothing changes for your app, so there is no need to upgrade from 2.0.0. |
 | 2.0.0 | Preview and live have separate PocketBases and data. A promote applies migrations to live data and puts it back if they fail. Logs and restarts know the processes `pocketbase-preview` and `pocketbase-live`; `pocketbase` means both. |
 | 1.2.0 | The container's agent reports when the whole app is ready, and the live site answers `/_toolchest/health`. Your app's own pages can't use that path. |
 | 1.1.0 | The container's agent can cancel jobs and build a release without putting it live. It accepts at most 20 waiting jobs. A restore only counts as done once PocketBase has restarted on the restored data, so a damaged backup is reported as a failure. |

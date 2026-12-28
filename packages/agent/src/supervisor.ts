@@ -5,7 +5,8 @@ import { forEachLine } from "./lines.js";
 import type { LogStore } from "./logs.js";
 
 export interface ManagedProcessOptions {
-  cwd: string;
+  /** A function is asked at every start. */
+  cwd: string | (() => string);
   env?: NodeJS.ProcessEnv;
   logs: LogStore;
   backoffBaseMs: number;
@@ -95,10 +96,11 @@ export class ManagedProcess {
 
   private spawnChild(): void {
     const [cmd, ...args] = this.argv() as [string, ...string[]];
+    const { cwd } = this.opts;
     const source = this.name;
     this.state = "starting";
     const child = spawn(cmd, args, {
-      cwd: this.opts.cwd,
+      cwd: typeof cwd === "function" ? cwd() : cwd,
       env: this.opts.env ?? process.env,
       stdio: ["ignore", "pipe", "pipe"],
       detached: true,

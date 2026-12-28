@@ -12,7 +12,7 @@ const COPY = "data-rollback";
 
 interface Marker {
   from: string | null;
-  to: string;
+  to: string | null;
 }
 
 async function readMarker(liveDir: string): Promise<Marker | null> {
@@ -83,18 +83,28 @@ export class LiveSwap {
    * release runs again.
    */
   async activate(ctx: JobContext, to: string, mode: ActivateMode): Promise<void> {
-    const from = await servedCommit(this.o.liveDir);
+    await this.change(ctx, await servedCommit(this.o.liveDir), to, mode === "promote", () => Promise.resolve());
+  }
+
+  /** Stop live, let `replace` change its data, and start the same release on it. Undone like a promote. */
+  async replaceData(ctx: JobContext, replace: () => Promise<void>): Promise<void> {
+    const commit = await servedCommit(this.o.liveDir);
+    await this.change(ctx, commit, commit, true, replace);
+  }
+
+  private async change(ctx: JobContext, from: string | null, to: string | null, copyFirst: boolean, prepare: () => Promise<void>): Promise<void> {
     ctx.checkpoint();
     try {
       await this.o.stop();
       // Also clears what an earlier attempt could not.
       await this.recover();
-      if (mode === "promote") {
+      if (copyFirst) {
         ctx.log("copying live data");
         await copyEntries(this.o.dataDir, this.copy, this.o.keep);
         ctx.checkpoint();
         await writeAtomic(this.marker, JSON.stringify({ from, to } satisfies Marker));
       }
+      await prepare();
       await this.o.start(to, ctx);
       ctx.checkpoint();
       await setCurrent(this.o.liveDir, to);
@@ -129,7 +139,7 @@ export async function moveEntries(from: string, to: string): Promise<void> {
 }
 
 /** Copy everything in `from` except `skip` into `to`, sharing blocks where the file system can. */
-async function copyEntries(from: string, to: string, skip: string[]): Promise<void> {
+export async function copyEntries(from: string, to: string, skip: string[]): Promise<void> {
   await mkdir(to, { recursive: true });
   const entries = (await readdir(from)).filter((n) => !skip.includes(n)).map((n) => join(from, n));
   if (entries.length === 0) return;

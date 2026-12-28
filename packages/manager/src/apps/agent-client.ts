@@ -1,6 +1,7 @@
 import {
   isFinished,
   BackupsResponse,
+  DbQueryResponse,
   Job,
   JobAccepted,
   LogsResponse,
@@ -9,6 +10,7 @@ import {
   type ActivateMode,
   type BackupRequest,
   type DataTarget,
+  type DbQueryRequest,
   type LogsQuery,
   type RecordsQuery,
 } from "@toolchest/shared/agent-api";
@@ -106,6 +108,11 @@ export class AgentClient {
 
   pbMigrations(target: DataTarget = "preview"): Promise<MigrationsResponse> {
     return this.call("GET", `/pb/migrations?target=${target}`, MigrationsResponse);
+  }
+
+  /** For apps on the `sqlite` backend. */
+  dbQuery(request: DbQueryRequest): Promise<DbQueryResponse> {
+    return this.call("POST", "/db/query", DbQueryResponse, request);
   }
 
   job(id: string): Promise<Job> {

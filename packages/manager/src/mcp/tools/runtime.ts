@@ -40,7 +40,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     {
       title: "App logs",
       description:
-        "Recent log lines from the app's container, oldest first, as `[time source] text` (`source!` marks stderr). Use after app_sync_status reports a failure, or when the preview misbehaves. Sources: vite (dev server and build errors), caddy, job (sync/build/backup output), agent, and the backend's processes if the app has a backend: pocketbase (API and migration errors) covers pocketbase-preview and pocketbase-live. app_status lists the processes.",
+        "Recent log lines from the app's container, oldest first, as `[time source] text` (`source!` marks stderr). Use after app_sync_status reports a failure, or when the preview misbehaves. Sources: vite (dev server and build errors), caddy, job (sync/build/backup output), agent, and the backend's processes if the app has a backend: pocketbase (API and migration errors) covers pocketbase-preview and pocketbase-live; server-preview and server-live are an app's own Node server. app_status lists the processes.",
       input: {
         app: appArg,
         source: z.string().max(32).default("all").describe("all, job, agent, or a process name."),
@@ -68,7 +68,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Restart app processes",
       description:
-        "Restart processes inside the app's container: vite (preview dev server), caddy, the backend's processes if the app has a backend (pocketbase-preview, pocketbase-live, or pocketbase for both), or all. Use when a process is stuck or crashed. PocketBase also applies pending migrations when it restarts. Returns their states once they are up (or crashed), or a job_id for job_status if that takes longer than 40 seconds.",
+        "Restart processes inside the app's container: vite (preview dev server), caddy, the backend's processes if the app has a backend (pocketbase-preview, pocketbase-live, or pocketbase for both; server-preview, server-live), or all. Use when a process is stuck or crashed. The backend also applies pending migrations when it restarts. Returns their states once they are up (or crashed), or a job_id for job_status if that takes longer than 40 seconds.",
       input: {
         app: appArg,
         process: z.string().max(32).default("all").describe("all, or a process name as app_status lists them."),
