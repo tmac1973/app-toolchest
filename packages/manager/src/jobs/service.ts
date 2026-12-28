@@ -13,7 +13,7 @@ const KEEP_FINISHED_MS = 30 * 24 * 60 * 60 * 1000;
 const RESTARTED = "The manager restarted during this job.";
 
 /** These change live files or app data, so only one runs at a time per app. */
-const EXCLUSIVE: ReadonlySet<JobType> = new Set(["promote", "rollback", "backup", "restore", "upgrade"]);
+const EXCLUSIVE: ReadonlySet<JobType> = new Set(["promote", "rollback", "backup", "restore", "upgrade", "copy-data"]);
 /** These can be stopped while they run; the others only while they wait. */
 const STOPPABLE: ReadonlySet<JobType> = new Set(["create", "promote", "upgrade"]);
 

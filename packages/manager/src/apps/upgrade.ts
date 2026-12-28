@@ -1,7 +1,5 @@
-import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import type { MountName } from "@toolchest/shared";
 import { audit } from "../audit.js";
 import type { Db } from "../db/index.js";
@@ -10,34 +8,15 @@ import { aborted, JobFailure, NO_JOB, type JobContext } from "../jobs/types.js";
 import type { JobService } from "../jobs/service.js";
 import { APP_LABEL, type ContainerRuntime } from "../runtime/types.js";
 import { compareVersions, ensureImage, type Template, type TemplateRegistry } from "../templates/registry.js";
+import type { RepoStore } from "../git/repos.js";
 import type { BackupService } from "./backups.js";
+import { dataSteps, type DataStep } from "./data-steps.js";
+import { copyTree } from "./files.js";
 import { appPaths, containerName, oldContainerName, type AppPaths } from "./paths.js";
 import { AppError, type AppService, type AppView } from "./service.js";
 
-const run = promisify(execFile);
 /** What the containers write to, as far as the app has it. `build` is scratch space and empty between promotes. */
-const DATA_DIRS = ["src", "pb_data", "live"] as const satisfies MountName[];
-
-export interface DataStepApp {
-  name: string;
-  paths: AppPaths;
-}
-
-/**
- * A change to an app's files that a template version needs, run while no
- * container is running. `up` may only add files or directories beside the
- * existing data, never move or delete it. `down` must be safe to run twice,
- * and when there is nothing to undo.
- */
-export interface DataStep {
-  template: string;
-  /** Runs when an app moves from an older version to this one or a newer one. */
-  to: string;
-  up(app: DataStepApp): Promise<void>;
-  down(app: DataStepApp): Promise<void>;
-}
-
-const DATA_STEPS: DataStep[] = [];
+const DATA_DIRS = ["src", "pb_data", "pb_data_preview", "live"] as const satisfies MountName[];
 
 /** Kept in the upgrade's job row, so a restarted manager knows how to finish or undo it. */
 interface UpgradeInfo extends Record<string, unknown> {
@@ -49,6 +28,7 @@ interface UpgradeInfo extends Record<string, unknown> {
 export interface UpgradeServiceDeps {
   db: Db;
   dataDir: string;
+  repos: RepoStore;
   apps: AppService;
   backups: BackupService;
   jobs: JobService;
@@ -292,7 +272,7 @@ export class UpgradeService {
   }
 
   private steps(template: string, info: Pick<UpgradeInfo, "from" | "to">): DataStep[] {
-    return (this.d.steps ?? DATA_STEPS)
+    return (this.d.steps ?? dataSteps(this.d))
       .filter((s) => s.template === template && compareVersions(s.to, info.from) > 0 && compareVersions(s.to, info.to) <= 0)
       .sort((a, b) => compareVersions(a.to, b.to));
   }
@@ -309,9 +289,4 @@ export class UpgradeService {
 
 function copyDir(paths: AppPaths): string {
   return join(paths.root, "upgrade-copy");
-}
-
-/** Copy a directory with modes, times and links; shares blocks where the file system can. `to` must not exist. */
-async function copyTree(from: string, to: string): Promise<void> {
-  await run("cp", ["-a", "--reflink=auto", "-T", "--", from, to]);
 }

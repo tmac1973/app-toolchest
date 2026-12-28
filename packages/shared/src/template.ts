@@ -17,7 +17,9 @@ export const Mounts = z.strictObject({
   src: containerPath,
   live: containerPath,
   build: containerPath,
+  /** PocketBase's live data; `pb_data_preview` is the preview's. */
   pb_data: containerPath.optional(),
+  pb_data_preview: containerPath.optional(),
 });
 export type MountName = keyof z.infer<typeof Mounts>;
 
@@ -44,8 +46,10 @@ export const TemplateManifest = z
     const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
     if (new Set(t.processes).size !== t.processes.length) issue("processes", "names must be unique");
     for (const p of COMMON_PROCESSES) if (!t.processes.includes(p)) issue("processes", `must include "${p}"`);
-    if ((t.backend === "pocketbase") !== (t.mounts.pb_data !== undefined)) {
-      issue("mounts", 'pb_data goes with backend "pocketbase", and only with it');
+    for (const mount of ["pb_data", "pb_data_preview"] as const) {
+      if ((t.backend === "pocketbase") !== (t.mounts[mount] !== undefined)) {
+        issue("mounts", `${mount} goes with backend "pocketbase", and only with it`);
+      }
     }
   });
 export type TemplateManifest = z.infer<typeof TemplateManifest>;

@@ -2,7 +2,8 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startUpgrade } from "../jobs/operations.js";
+import { startCopyData, startUpgrade } from "../jobs/operations.js";
+import { git } from "../git/git.js";
 import { DEFAULT_TEMPLATES_DIR, TemplateRegistry } from "../templates/registry.js";
 import { freePort, makeDeps, startTestCaddy, type TestDeps } from "../testing/stack.test-helper.js";
 import { containerName, oldContainerName } from "./paths.js";
@@ -23,11 +24,39 @@ const imageOf = (version: string) => `localhost/toolchest/web-pocketbase:${versi
 const available: string[] = [];
 {
   const { runtime } = makeDeps();
-  for (const v of ["1.0.0", "1.1.0"]) if (await runtime.imageExists(imageOf(v)).catch(() => false)) available.push(v);
+  for (const v of ["1.0.0", "1.1.0", "1.2.0"]) if (await runtime.imageExists(imageOf(v)).catch(() => false)) available.push(v);
   await runtime.close();
 }
 
 const url = (host: string, path = "/") => `http://${host}.localhost:${deps.config.caddyPort}${path}`;
+
+const AUTHOR = { GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@t" };
+const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>';
+const signUp = (host: string, user: string) => {
+  const body = new FormData();
+  for (const [k, v] of Object.entries({ email: `${user}@example.com`, password: "keep-me-123", passwordConfirm: "keep-me-123" })) body.set(k, v);
+  body.set("avatar", new Blob([PICTURE], { type: "image/svg+xml" }), "me.svg");
+  return fetch(url(host, "/api/collections/users/records"), { method: "POST", body });
+};
+
+/** Accounts with a file each. */
+async function seed(): Promise<void> {
+  for (const user of ["ann", "ben", "cat"]) {
+    const res = await signUp(NAME, user);
+    expect(res.status, await res.clone().text()).toBe(200);
+  }
+}
+
+/** All accounts as the superuser sees them, and the content of the first one's file. */
+async function data(side: "preview" | "live") {
+  const users = (await deps.apps.agent(NAME).pbRecords({ collection: "users", sort: "email" }, side)) as {
+    totalItems: number;
+    items: { id: string; avatar: string }[];
+  };
+  const { id, avatar } = users.items[0]!;
+  const file = await fetch(url(side === "live" ? NAME : `${NAME}-preview`, `/api/files/users/${id}/${avatar}`));
+  return { users, photo: await file.text() };
+}
 
 describe.skipIf(available.length === 0)("apps on an older template version", () => {
   beforeAll(async () => {
@@ -60,7 +89,10 @@ describe.skipIf(available.length === 0)("apps on an older template version", () 
 
     // Everything from here on is the current manager.
     const status = await apps.agent(NAME).status();
-    expect(status.ready).toBeUndefined();
+    expect(status.ready).toBe(version === "1.2.0" ? true : undefined);
+    expect(status.features).not.toContain("split-data");
+    await expect(startCopyData(deps, { actor: "admin" }, NAME)).rejects.toThrow(/still share their data/);
+    await seed();
     expect(apps.get(NAME)).toMatchObject({ templateVersion: version, updateTo: deps.templates.get("web-pocketbase").version });
     await apps.restart(NAME, "test");
     const { name } = await backups.create(NAME, "test");
@@ -71,11 +103,26 @@ describe.skipIf(available.length === 0)("apps on an older template version", () 
       expect((await fetch(url(app, "/api/health"))).status, app).toBe(200);
     }
     const live = await (await fetch(url(NAME))).text();
+    const before = await data("live");
+    expect(before).toMatchObject({ users: { totalItems: 3 }, photo: PICTURE });
+    expect(await data("preview")).toEqual(before);
 
     const job = await jobs.wait(startUpgrade(deps, { actor: "admin" }, NAME).id, 120_000);
     expect(job, job?.error ?? "").toMatchObject({ status: "succeeded" });
     expect(await apps.agent(NAME).status()).toMatchObject({ ready: true });
     expect(await (await fetch(url(NAME))).text()).toBe(live);
+    // Every record and file is on both sides, and from now on they differ.
+    expect(await data("live")).toEqual(before);
+    expect(await data("preview")).toEqual(before);
+    expect((await signUp(`${NAME}-preview`, "preview-only")).status).toBe(200);
+    expect(await data("live")).toEqual(before);
+    // The new agent can promote on what the step prepared.
+    const repo = ["--git-dir", deps.repos.path(NAME)];
+    const next = await git([...repo, "commit-tree", "main^{tree}", "-p", "main", "-m", "next"], { env: AUTHOR });
+    await git([...repo, "update-ref", "refs/heads/main", next]);
+    const promoted = await releases.promote(NAME, "test");
+    expect(promoted.ok, promoted.error).toBe(true);
+    expect(await data("live")).toEqual(before);
     expect((await backups.list(NAME)).backups.map((b) => b.name)).toContain(name);
     await apps.delete(NAME, "test");
   }, 300_000);

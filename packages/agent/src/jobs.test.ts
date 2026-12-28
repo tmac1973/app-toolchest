@@ -115,7 +115,7 @@ describe("Agent jobs", { timeout: 20_000 }, () => {
   let env: TestEnv;
   afterEach(async () => env?.cleanup());
 
-  const pbStarts = () => readFileSync(join(env.pb.data, ".fake-pb-starts"), "utf8").trim().split("\n").length;
+  const pbStarts = () => readFileSync(join(env.pb.preview.data, ".fake-pb-starts"), "utf8").trim().split("\n").length;
 
   it("boots: superuser, PocketBase, Caddy, then a sync that installs and starts Vite", async () => {
     env = await makeEnv();
@@ -126,12 +126,14 @@ describe("Agent jobs", { timeout: 20_000 }, () => {
     await waitFor(() => env.npmCalls().includes("dev src"));
     const status = await env.agent.status();
     expect(status.processes.map((p) => [p.name, p.state])).toEqual([
-      ["pocketbase", "running"],
+      ["pocketbase-preview", "running"],
+      ["pocketbase-live", "running"],
       ["vite", "running"],
       ["caddy", "running"],
     ]);
     expect(status.lastJob).toMatchObject({ type: "sync", status: "succeeded", result: { installed: true } });
-    expect(readFileSync(join(env.pb.data, ".fake-superuser"), "utf8").trim()).toBe("admin@test.toolchest.local");
+    expect(readFileSync(join(env.pb.preview.data, ".fake-superuser"), "utf8").trim()).toBe("admin@test.toolchest.local");
+    expect(readFileSync(join(env.pb.live.data, ".fake-superuser"), "utf8").trim()).toBe("admin@test.toolchest.local");
     expect(env.npmCalls()).toEqual(["ci src", "dev src"]);
   });
 
@@ -225,7 +227,7 @@ describe("Agent jobs", { timeout: 20_000 }, () => {
     const job = await env.agent.jobs.wait(env.agent.enqueueSync(SHA_B).id);
     expect(job.result).toMatchObject({ pocketbaseRestarted: true });
     expect(pbStarts()).toBe(2);
-    expect(await migrationStatus(env.config.srcDir, env.pb.data)).toEqual({
+    expect(await migrationStatus(env.config.srcDir, env.pb.preview.data)).toEqual({
       applied: ["1700000000_notes.js"],
       pending: [],
     });
@@ -245,8 +247,8 @@ describe("Agent jobs", { timeout: 20_000 }, () => {
     const job = await env.agent.jobs.wait(env.agent.enqueueSync(SHA_A).id);
     expect(job.status).toBe("failed");
     expect(job.error).toMatch(/did not become healthy/);
-    expect((await migrationStatus(env.config.srcDir, env.pb.data)).pending).toEqual(["1700000001_bad.js"]);
-    expect(env.logs.query({ source: "pocketbase" }).some((l) => /migration 1700000001_bad.js failed/.test(l.text))).toBe(
+    expect((await migrationStatus(env.config.srcDir, env.pb.preview.data)).pending).toEqual(["1700000001_bad.js"]);
+    expect(env.logs.query({ source: "pocketbase-preview" }).some((l) => /migration 1700000001_bad.js failed/.test(l.text))).toBe(
       true,
     );
   }, 15_000);
@@ -366,14 +368,14 @@ describe("Agent jobs", { timeout: 20_000 }, () => {
 
     const restore = await env.agent.jobs.wait(env.agent.enqueueRestore(name).id);
     expect(restore.status).toBe("succeeded");
-    expect(readFileSync(join(env.pb.data, ".fake-pb-restores"), "utf8").trim()).toBe(name);
+    expect(readFileSync(join(env.pb.live.data, ".fake-pb-restores"), "utf8").trim()).toBe(name);
   });
 
   it("a restore that PocketBase accepts but never carries out fails", async () => {
     env = await makeEnv();
     await env.agent.boot();
     await env.agent.jobs.idle();
-    writeFileSync(join(env.pb.data, "backups", "bad.zip"), "junk");
+    writeFileSync(join(env.pb.live.data, "backups", "bad.zip"), "junk");
     const restore = await env.agent.jobs.wait(env.agent.enqueueRestore("bad.zip").id);
     expect(restore).toMatchObject({ status: "failed" });
     expect(restore.error).toMatch(/did not restart within 5000 ms.*may be damaged/);

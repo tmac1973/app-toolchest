@@ -154,7 +154,7 @@ describe("MCP runtime tools against a real app", () => {
       expect(records).toMatchObject({ totalItems: 0, items: [] });
 
       const logs = await call("app_logs", { app: NAME, source: "pocketbase", tail: 50 });
-      expect(logs.text).toMatch(/\[\S+ pocketbase!?\] /);
+      expect(logs.text).toMatch(/\[\S+ pocketbase-\w+!?\] /);
     },
     LONG.timeout,
   );

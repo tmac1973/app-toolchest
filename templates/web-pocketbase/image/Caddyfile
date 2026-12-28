@@ -1,5 +1,5 @@
 # In-container Caddy: serves the promoted (live) build on :8080 and
-# proxies PocketBase. The host Caddy routes <app>.localhost here.
+# proxies the live PocketBase (preview's is on 8090, behind Vite). The host Caddy routes <app>.localhost here.
 {
 	admin off
 	auto_https off
@@ -14,7 +14,7 @@
 
 	@pocketbase path /api/* /_ /_/*
 	handle @pocketbase {
-		reverse_proxy 127.0.0.1:8090
+		reverse_proxy 127.0.0.1:8091
 	}
 
 	handle {

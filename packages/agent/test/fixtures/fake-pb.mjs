@@ -35,6 +35,15 @@ for (const m of migrations) {
     process.exit(1);
   }
 }
+// Like a real migration, these change data before the server is up. SLOW ones take a minute.
+const code = migrations.map((m) => readFileSync(join(migrationsDir, m), "utf8")).join("\n");
+if (code.includes("CHANGE")) writeFileSync(join(dir, "records"), "changed");
+if (code.includes("DAMAGE")) {
+  writeFileSync(join(dir, "records"), "damaged");
+  console.error("fake-pb: boom");
+  process.exit(1);
+}
+if (code.includes("SLOW")) await new Promise((r) => setTimeout(r, 60_000));
 console.log(`fake-pb: applied ${migrations.length} migration(s)`);
 
 const TOKEN = "fake-token";

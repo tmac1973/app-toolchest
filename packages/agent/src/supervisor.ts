@@ -43,7 +43,8 @@ export class ManagedProcess {
 
   constructor(
     readonly name: ProcessName,
-    private readonly argv: string[],
+    /** Asked at every start. */
+    private readonly argv: () => string[],
     private readonly opts: ManagedProcessOptions,
   ) {}
 
@@ -93,7 +94,7 @@ export class ManagedProcess {
   }
 
   private spawnChild(): void {
-    const [cmd, ...args] = this.argv as [string, ...string[]];
+    const [cmd, ...args] = this.argv() as [string, ...string[]];
     const source = this.name;
     this.state = "starting";
     const child = spawn(cmd, args, {

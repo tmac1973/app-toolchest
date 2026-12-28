@@ -101,7 +101,7 @@ export function registerAppTools(server: McpServer, ctx: McpContext): void {
     {
       title: "App status",
       description:
-        "Status of one app: its template and backend, container and process states, the commit on preview, the commit on live, and the last promotion.",
+        "Status of one app: its template and backend, container and process states, the commit on preview, the commit on live, and the last promotion. split_data true means that preview and live have separate data, so a push cannot change live data; false means they share it; null means the app is not running, so it is unknown.",
       input: { app: appArg },
       annotations: { readOnlyHint: true },
     },
@@ -110,9 +110,11 @@ export function registerAppTools(server: McpServer, ctx: McpContext): void {
       const view = apps.get(app);
       if (!view) return { app, status: "missing", detail: "The app no longer exists." };
       let agent: unknown = null;
+      let splitData: boolean | null = null;
       if (view.status === "running") {
         try {
           const s = await apps.agent(app).status();
+          splitData = s.features.includes("split-data");
           agent = {
             processes: Object.fromEntries(s.processes.map((p) => [p.name, p.state])),
             currentJob: s.currentJob ? { type: s.currentJob.type, status: s.currentJob.status } : null,
@@ -130,6 +132,7 @@ export function registerAppTools(server: McpServer, ctx: McpContext): void {
         template: view.template,
         templateVersion: view.templateVersion,
         backend: view.backend,
+        split_data: splitData,
         status: view.status,
         statusDetail: view.statusDetail,
         previewUrl: view.urls.preview,

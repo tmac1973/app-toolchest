@@ -31,7 +31,7 @@ COPY Caddyfile /etc/caddy/Caddyfile
 # The manager adds both files to the build context.
 COPY agent.mjs template.json /opt/toolchest/
 
-LABEL io.toolchest.template="web-pocketbase" io.toolchest.template.version="1.2.0"
+LABEL io.toolchest.template="web-pocketbase" io.toolchest.template.version="2.0.0"
 
 WORKDIR /app/src
 EXPOSE 5173 8080 7070

@@ -77,7 +77,7 @@ export function makeDeps(env: Record<string, string> = {}, templates = new Templ
   const jobs = new JobService({ db, locks });
   const releases = new ReleaseService({ db, dataDir: config.dataDir, repos, apps });
   const backups = new BackupService({ db, apps });
-  const upgrades = new UpgradeService({ db, dataDir: config.dataDir, apps, backups, jobs, pushes, runtime, templates });
+  const upgrades = new UpgradeService({ db, dataDir: config.dataDir, repos, apps, backups, jobs, pushes, runtime, templates });
   return {
     browser: new BrowserPool({ idleMs: 5_000 }),
     browserSessions: new SessionStore(),
@@ -131,6 +131,7 @@ export function templatesWithPlain(dir: string): TemplateRegistry {
   const file = join(plain, "template.json");
   const manifest = JSON.parse(readFileSync(file, "utf8")) as { mounts: Record<string, string> };
   delete manifest.mounts.pb_data;
+  delete manifest.mounts.pb_data_preview;
   const over = { id: "plain", stack: "Nothing but a frontend.", backend: "none", processes: ["vite", "caddy"], image: "localhost/toolchest-test/plain:1" };
   writeFileSync(file, JSON.stringify({ ...manifest, ...over }));
   return new TemplateRegistry(dir);

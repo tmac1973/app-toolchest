@@ -40,7 +40,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     {
       title: "App logs",
       description:
-        "Recent log lines from the app's container, oldest first, as `[time source] text` (`source!` marks stderr). Use after app_sync_status reports a failure, or when the preview misbehaves. Sources: vite (dev server and build errors), caddy, job (sync/build/backup output), agent, and the backend's process if the app has one, e.g. pocketbase (API and migration errors). app_status lists the processes.",
+        "Recent log lines from the app's container, oldest first, as `[time source] text` (`source!` marks stderr). Use after app_sync_status reports a failure, or when the preview misbehaves. Sources: vite (dev server and build errors), caddy, job (sync/build/backup output), agent, and the backend's processes if the app has a backend: pocketbase (API and migration errors) covers pocketbase-preview and pocketbase-live. app_status lists the processes.",
       input: {
         app: appArg,
         source: z.string().max(32).default("all").describe("all, job, agent, or a process name."),
@@ -68,7 +68,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Restart app processes",
       description:
-        "Restart processes inside the app's container: vite (preview dev server), caddy, the backend's process if the app has one (e.g. pocketbase), or all. Use when a process is stuck or crashed. PocketBase also applies pending migrations when it restarts. Returns their states once they are up (or crashed), or a job_id for job_status if that takes longer than 40 seconds.",
+        "Restart processes inside the app's container: vite (preview dev server), caddy, the backend's processes if the app has a backend (pocketbase-preview, pocketbase-live, or pocketbase for both), or all. Use when a process is stuck or crashed. PocketBase also applies pending migrations when it restarts. Returns their states once they are up (or crashed), or a job_id for job_status if that takes longer than 40 seconds.",
       input: {
         app: appArg,
         process: z.string().max(32).default("all").describe("all, or a process name as app_status lists them."),
@@ -145,7 +145,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Promote to live",
       description:
-        "Publish a commit to the app's live URL: back up its data if it has any, run `npm ci && npm run build` for that commit in a separate directory, then switch live to it. Returns a job_id at once: call job_status with it until the job has finished. If the backup or build fails, live keeps serving the old version and job_status returns the build log.",
+        "Publish a commit to the app's live URL: back up its data if it has any, run `npm ci && npm run build` for that commit in a separate directory, then switch live to it. If the app has separate live data (split_data in app_status), its new migrations are applied to that data now, and live goes back to the old version and data if the new version does not start. Returns a job_id at once: call job_status with it until the job has finished. If a step fails, live keeps serving the old version and job_status returns the log.",
       input: {
         app: appArg,
         ref: z
@@ -177,7 +177,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Roll back live",
       description:
-        "Switch the live site back to an earlier promoted build (default: the newest one that is not live now). Code only: data and migrations are not rolled back. Get ids from app_promotions. If another job of this app is still running, returns a job_id for job_status.",
+        "Switch the live site back to an earlier promoted build (default: the newest one that is not live now). Code only: data is not restored and migrations are not undone, so the older code must work with the newer schema. Get ids from app_promotions. If another job of this app is still running, returns a job_id for job_status.",
       input: {
         app: appArg,
         promotion_id: z.number().int().positive().optional().describe("Promotion id from app_promotions."),
@@ -217,7 +217,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Back up data",
       description:
-        "Take a manual backup of the app's data (with PocketBase: database and uploaded files). Fails if the app has no data. app_promote already backs up before each promote. Restoring is done by the owner in the App Toolchest UI. If it takes longer than 40 seconds, returns a job_id for job_status.",
+        "Take a manual backup of the app's live data (with PocketBase: database and uploaded files). Fails if the app has no data. app_promote already backs up before each promote. Restoring is done by the owner in the App Toolchest UI. If it takes longer than 40 seconds, returns a job_id for job_status.",
       input: { app: appArg },
     },
     async ({ app }) => {
@@ -232,7 +232,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     "app_backups",
     {
       title: "List backups",
-      description: "Backups of the app's data, newest first, with size and why each was taken (promote or manual).",
+      description: "Backups of the app's live data, newest first, with size and why each was taken (promote or manual).",
       input: { app: appArg },
       annotations: { readOnlyHint: true },
     },

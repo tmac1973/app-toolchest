@@ -94,6 +94,15 @@ export function startRestore(d: OperationDeps, who: Requester, app: string, back
   });
 }
 
+/** Owner only (UI), because it replaces data. */
+export async function startCopyData(d: OperationDeps, who: Requester, app: string): Promise<JobView> {
+  await d.backups.requireSplitData(app);
+  return d.jobs.start({ ...who, type: "copy-data", app }, async () => {
+    await d.backups.copyToPreview(app, who.actor);
+    return { ok: true };
+  });
+}
+
 function requireRunning(d: OperationDeps, app: string): void {
   const view = d.apps.get(app);
   if (!view) throw new AppError(404, `No app named "${app}".`);

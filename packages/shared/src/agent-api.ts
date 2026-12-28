@@ -30,7 +30,7 @@ export const ProcessStatus = z.object({
 });
 export type ProcessStatus = z.infer<typeof ProcessStatus>;
 
-export const JobType = z.enum(["sync", "build", "activate", "backup", "restore"]);
+export const JobType = z.enum(["sync", "build", "activate", "backup", "restore", "copy-data"]);
 export type JobType = z.infer<typeof JobType>;
 
 export const JobStatus = z.enum(["queued", "running", "succeeded", "failed", "cancelled"]);
@@ -63,8 +63,10 @@ export type Job = z.infer<typeof Job>;
  * image they were created with, so the manager must check before using these.
  * - `cancel`: `POST /jobs/:id/cancel`.
  * - `build-only`: `activate: false` on `/build`, `keep` on `/activate`.
+ * - `split-data`: preview and live have separate data, so a sync cannot change
+ *   live data. `mode` on `/activate`, `target` on `/pb/*`, `POST /copy-data`.
  */
-export const agentFeatures = ["cancel", "build-only"] as const;
+export const agentFeatures = ["cancel", "build-only", "split-data"] as const;
 export type AgentFeature = (typeof agentFeatures)[number];
 
 export const StatusResponse = z.object({
@@ -100,10 +102,18 @@ export const BuildRequest = z.object({
 });
 export type BuildRequest = z.infer<typeof BuildRequest>;
 
+/**
+ * `promote` copies live data first and puts it back if the release does not
+ * start. `rollback` changes no data.
+ */
+export const ActivateMode = z.enum(["promote", "rollback"]);
+export type ActivateMode = z.infer<typeof ActivateMode>;
+
 export const ActivateRequest = z.object({
   commit: CommitSha,
   /** As for `BuildRequest`: prune older releases after the switch. */
   keep: z.number().int().min(1).max(100).optional(),
+  mode: ActivateMode.default("promote"),
 });
 export type ActivateRequest = z.infer<typeof ActivateRequest>;
 
@@ -154,6 +164,10 @@ export const MigrationsResponse = z.object({
   pending: z.array(z.string()),
 });
 export type MigrationsResponse = z.infer<typeof MigrationsResponse>;
+
+/** Which of the two data sets to read. */
+export const DataTarget = z.enum(["preview", "live"]);
+export type DataTarget = z.infer<typeof DataTarget>;
 
 export const RecordsQuery = z.object({
   collection: z.string().regex(/^[A-Za-z0-9_]+$/, "invalid collection name"),

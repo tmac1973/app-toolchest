@@ -1,4 +1,4 @@
-import type { BackupInfo, BackupReason } from "@toolchest/shared/agent-api";
+import type { ActivateMode, BackupInfo, BackupReason } from "@toolchest/shared/agent-api";
 import type { z } from "zod";
 import type { JobContext } from "../jobs.js";
 import type { ManagedProcess } from "../supervisor.js";
@@ -22,11 +22,19 @@ export interface BackendDriver {
   ready(): Promise<boolean>;
   /** Restart one of `processes()` and wait until it is ready. */
   restart(process: string): Promise<void>;
-  /** Returns the file name of the new backup. */
+  /** Keep the server code of a build (checked out at `dir`), to run when `commit` goes live. */
+  packageRelease(commit: string, dir: string): Promise<void>;
+  /** Forget a pruned release. */
+  dropRelease(commit: string): Promise<void>;
+  /** Switch live, both the site (`live/current`) and the server, to a release. If it throws, live is as before. */
+  activate(ctx: JobContext, commit: string, mode: ActivateMode): Promise<void>;
+  /** Backups are of live data. Returns the file name of the new one. */
   backup(ctx: JobContext, reason: z.infer<typeof BackupReason>): Promise<string>;
   listBackups(): Promise<z.infer<typeof BackupInfo>[]>;
-  /** Replace the data with a backup; resolves once the backend serves it. */
+  /** Replace the live data with a backup; resolves once the backend serves it. */
   restore(ctx: JobContext, name: string): Promise<void>;
+  /** Replace the preview data with a copy of the live data. */
+  copyLiveToPreview(ctx: JobContext): Promise<void>;
   /** Answer a read-only `GET` route of its own, or undefined if it has no such route. */
   read?(path: string, query: Record<string, string>): Promise<unknown> | undefined;
   shutdown(): Promise<void>;

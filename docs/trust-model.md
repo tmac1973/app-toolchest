@@ -37,7 +37,7 @@ This makes agents easier to supervise, since their changes then arrive as commit
 Each app runs in its own rootless Podman container:
 
 - Code that is root inside the container is only your ordinary user outside it, so escaping would not yield root on the host.
-- It sees four directories of its own app: the source, the PocketBase data, the live builds and the build area. Your home directory, other apps and the manager's database aren't mounted.
+- It sees five directories of its own app: the source, the PocketBase data of preview and of live, the live builds and the build area. Your home directory, other apps and the manager's database aren't mounted.
 - Memory, CPU and the number of processes are limited.
 - Its ports are published on `127.0.0.1` only. Other devices reach an app only through Caddy.
 
@@ -46,7 +46,7 @@ And what it doesn't protect:
 - **The kernel is shared.** A kernel or Podman vulnerability could let code out, and it would then have your user's access to your files. For code you consider hostile, use a virtual machine or a separate computer.
 - **The network is open.** Apps can reach the internet and other devices on your local network. With Podman's default networking they can't reach services that listen only on the host's loopback address, which includes the manager and Caddy's admin API. In LAN mode Caddy listens on all interfaces, so apps can reach it like any other device can.
 - **Disk space isn't limited.** An app can fill the disk its data directory is on.
-- **Preview and live share one container and one database.** Code you've only pushed, and not promoted, already works on the live site's data. Promotes and restores take care of code and backups, but they are no barrier between the two.
+- **Preview and live share one container.** From template 2.0.0 they have separate data, so a bad migration or a test account on preview doesn't reach live. That guards against mistakes, not against code that is out to do harm: a script you've only pushed can still open the live data's files. In apps on an older template version, preview and live also share the database.
 
 ## On the network
 
@@ -69,7 +69,7 @@ Everything is in the data directory, `~/.local/share/app-toolchest` by default, 
 | Admin password | argon2id hash |
 | Login sessions, OAuth tokens, git tokens | SHA-256 hashes; the token itself is shown or sent once |
 | Each app's PocketBase superuser password and agent token | encrypted in the database with the key in `secret.key` |
-| App data and backups | not encrypted, under `apps/<app>/pb_data`, with backups in its `backups` folder |
+| App data and backups | not encrypted, under `apps/<app>/pb_data` (live, with backups in its `backups` folder) and `pb_data_preview` |
 
 The key sits next to the database it protects. Encryption helps if the database file alone leaks, but not if someone copies the whole directory, so treat a copy of the data directory as a secret.
 

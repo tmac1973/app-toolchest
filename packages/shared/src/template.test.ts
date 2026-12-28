@@ -8,13 +8,13 @@ const valid = {
   description: "",
   stack: "Vite.",
   backend: "pocketbase",
-  processes: ["pocketbase", "vite", "caddy"],
+  processes: ["pocketbase-preview", "pocketbase-live", "vite", "caddy"],
   image: "localhost/x:1.0.0",
   ports: { preview: 5173, live: 8080, agent: 7070 },
-  mounts: { src: "/app/src", live: "/app/live", build: "/app/build", pb_data: "/app/pb_data" },
+  mounts: { src: "/app/src", live: "/app/live", build: "/app/build", pb_data: "/app/pb_data", pb_data_preview: "/app/pb_data_preview" },
   resources: { memoryMb: 512, cpus: 1 },
 };
-const plainMounts = { ...valid.mounts, pb_data: undefined };
+const plainMounts = { ...valid.mounts, pb_data: undefined, pb_data_preview: undefined };
 const plain = { ...valid, backend: "none", processes: ["vite", "caddy"], mounts: plainMounts };
 
 const problems = (over: object, from: object = valid) => {
@@ -38,6 +38,7 @@ describe("TemplateManifest", () => {
     ["an unknown mount", { mounts: { ...valid.mounts, etc: "/etc" } }, "mounts"],
     ["a missing required mount", { mounts: { ...valid.mounts, build: undefined } }, "mounts.build"],
     ["a PocketBase template without its data", { mounts: plainMounts }, "mounts"],
+    ["a PocketBase template without separate preview data", { mounts: { ...valid.mounts, pb_data_preview: undefined } }, "mounts"],
     ["PocketBase data on another backend", { backend: "none" }, "mounts"],
   ])("rejects %s", (_name, over, path) => {
     expect(problems(over)).toContain(path);
