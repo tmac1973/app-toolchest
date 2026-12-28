@@ -1,6 +1,6 @@
 # The web-pocketbase template
 
-Every app is created from a template: a container image plus a starter repository. The MVP ships one, `web-pocketbase` 2.0.0. You can also [write your own](./authoring).
+Every app is created from a template: a container image plus a starter repository. `web-pocketbase` 2.0.0 is the default, for apps with accounts or data. For games and tools that store nothing on the server, there is the lighter [`static`](./static) template. You can also [write your own](./authoring).
 
 New apps get the newest version. An existing app keeps the one it was created with until you [upgrade it](#upgrading-an-app).
 

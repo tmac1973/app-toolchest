@@ -1,6 +1,6 @@
 # Writing a template
 
-A template decides what an app is made of: the container image it runs in, the starter files in its repository, and what stores its data. App Toolchest loads every directory under `templates/` that has a `template.json`. Start from a copy of [`web-pocketbase`](https://github.com/tmac1973/app-toolchest/tree/main/templates/web-pocketbase) and change what you need.
+A template decides what an app is made of: the container image it runs in, the starter files in its repository, and what stores its data. App Toolchest loads every directory under `templates/` that has a `template.json`. Start from a copy of [`web-pocketbase`](https://github.com/tmac1973/app-toolchest/tree/main/templates/web-pocketbase) or [`static`](https://github.com/tmac1973/app-toolchest/tree/main/templates/static) and change what you need.
 
 ```text
 templates/<id>/
@@ -35,7 +35,7 @@ templates/<id>/
 | --- | --- |
 | `id` | Lowercase letters, digits and hyphens. Must match the directory name. |
 | `version` | `x.y.z`. See [Releasing a new version](#releasing-a-new-version). |
-| `title`, `description` | For people. |
+| `title`, `description` | For people. The **New app** form shows both. |
 | `stack` | One sentence for coding agents. They read it when they choose a template, so say what an app can and can't do. |
 | `backend` | What stores the app's data. See [Backends](#backends). |
 | `processes` | Every process the agent runs in the container. `vite` and `caddy` are always among them; the rest comes from the backend. |
@@ -53,7 +53,7 @@ The agent in each container runs Vite and Caddy, installs dependencies and build
 | Backend | Data | Status |
 | --- | --- | --- |
 | `pocketbase` | Two PocketBases in the container, one for preview and one for live, each with its own data | Available |
-| `none` | None. Promotes skip the backup, and there is nothing to back up or restore. | Known to the manager; the agent has no driver yet |
+| `none` | None. Promotes skip the backup, and there is nothing to back up or restore. Used by [`static`](./static). | Available |
 | `sqlite` | A SQLite file used by the app's own server | Reserved; no driver yet |
 
 An image whose backend has no driver won't start. To add one, implement `BackendDriver` from [`packages/agent/src/backends/types.ts`](https://github.com/tmac1973/app-toolchest/blob/main/packages/agent/src/backends/types.ts) and register it in `index.ts` beside it. The driver starts its processes, reacts to new code after a push, switches live to a release, says when it is ready, and makes and restores backups. Preview and live must have separate data, so that a push can never change what live users see. `live-swap.ts` has the sequence for going live safely.

@@ -55,7 +55,7 @@ Hints: read-only.
 
 **Create app**
 
-Create a new web app from a template. web-pocketbase: Vite + TypeScript frontend, and PocketBase for accounts, database, files and realtime. Returns a job_id at once; setting the app up takes up to a few minutes. Call job_status until the job has succeeded, then app_connect to clone the app. If it fails, the app is removed again and the name is free.
+Create a new web app from a template. static: Vite + TypeScript frontend only, with no backend and no server-side storage: for games, tools and pages that need no accounts and share no data between users or devices. web-pocketbase: Vite + TypeScript frontend, and PocketBase for accounts, database, files and realtime. Returns a job_id at once; setting the app up takes up to a few minutes. Call job_status until the job has succeeded, then app_connect to clone the app. If it fails, the app is removed again and the name is free.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |

@@ -1,4 +1,5 @@
-import { isBusy, type AppView } from "../../apps/service.js";
+import { DEFAULT_TEMPLATE, isBusy, type AppView } from "../../apps/service.js";
+import type { Template } from "../../templates/registry.js";
 import { ErrorNote, Layout } from "../layout.js";
 
 export function StatusBadge({ status }: { status: AppView["status"] }) {
@@ -7,14 +8,19 @@ export function StatusBadge({ status }: { status: AppView["status"] }) {
 
 export function AppsPage({
   apps,
+  templates,
   csrf,
   error,
   name,
+  template = DEFAULT_TEMPLATE,
 }: {
   apps: AppView[];
+  templates: Template[];
   csrf: string;
   error?: string | undefined;
   name?: string | undefined;
+  /** The template chosen in the form. */
+  template?: string | undefined;
 }) {
   return (
     <Layout title="Apps" logoutCsrf={csrf}>
@@ -83,6 +89,19 @@ export function AppsPage({
               value={name ?? ""}
             />
           </label>
+          <fieldset>
+            <legend>Template</legend>
+            {templates.map((t) => (
+              <label class="check">
+                <input type="radio" name="template" value={t.id} checked={t.id === template} required />
+                <span>
+                  {t.title} <span class="muted">({t.id})</span>
+                  <br />
+                  <span class="muted small">{t.description}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
           <button type="submit">Create app</button>
         </form>
       </section>

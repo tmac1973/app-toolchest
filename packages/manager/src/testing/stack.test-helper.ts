@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { BrowserPool } from "../browser/pool.js";
 import { SessionStore } from "../browser/sessions.js";
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { join } from "node:path";
@@ -23,7 +23,7 @@ import type { Deps } from "../http/context.js";
 import { createApp, startServer } from "../http/server.js";
 import { CaddyAdmin, renderHostCaddyfile } from "../routing/caddy.js";
 import { createRuntime } from "../runtime/index.js";
-import { DEFAULT_TEMPLATES_DIR, TemplateRegistry } from "../templates/registry.js";
+import { TemplateRegistry } from "../templates/registry.js";
 
 export async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -121,20 +121,6 @@ export async function startTestCaddy(config: Config, dir: string): Promise<{ sto
 export async function startManager(deps: Deps): Promise<{ url: string; server: Server }> {
   const server = await startServer(createApp(deps), deps);
   return { url: `http://${deps.config.listen}`, server };
-}
-
-/** The real templates plus `plain`, whose apps have no backend. Its image cannot be built. */
-export function templatesWithPlain(dir: string): TemplateRegistry {
-  cpSync(DEFAULT_TEMPLATES_DIR, dir, { recursive: true });
-  const plain = join(dir, "plain");
-  cpSync(join(dir, "web-pocketbase"), plain, { recursive: true });
-  const file = join(plain, "template.json");
-  const manifest = JSON.parse(readFileSync(file, "utf8")) as { mounts: Record<string, string> };
-  delete manifest.mounts.pb_data;
-  delete manifest.mounts.pb_data_preview;
-  const over = { id: "plain", stack: "Nothing but a frontend.", backend: "none", processes: ["vite", "caddy"], image: "localhost/toolchest-test/plain:1" };
-  writeFileSync(file, JSON.stringify({ ...manifest, ...over }));
-  return new TemplateRegistry(dir);
 }
 
 /** Insert an app row without a container (for tests that only need the record). */

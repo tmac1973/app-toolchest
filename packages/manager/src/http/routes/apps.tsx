@@ -58,7 +58,8 @@ async function liveSection(c: Context<AppEnv>, name: string): Promise<LiveSectio
     // The agent may be briefly unreachable (e.g. restarting); fall back to records.
     list = { live: false, backups: [] };
   }
-  const features = list.live ? await apps.agent(name).status().then((s) => s.features, () => []) : [];
+  const hasData = apps.get(name)?.backend !== "none";
+  const features = list.live && hasData ? await apps.agent(name).status().then((s) => s.features, () => []) : [];
   return {
     promotions: releases.list(name),
     backups: list.backups,
@@ -113,16 +114,24 @@ async function detailOr404(
   );
 }
 
-appRoutes.get("/", (c) => c.html(<AppsPage apps={c.var.deps.apps.list()} csrf={c.var.csrfToken} />));
+appRoutes.get("/", (c) => c.html(<AppsPage apps={c.var.deps.apps.list()} templates={c.var.deps.templates.list()} csrf={c.var.csrfToken} />));
 
 appRoutes.post("/apps", async (c) => {
   const body = await c.req.parseBody();
   const name = typeof body.name === "string" ? body.name.trim() : "";
+  const template = typeof body.template === "string" && body.template ? body.template : undefined;
   try {
-    await startCreate(c.var.deps, ADMIN, name);
+    await startCreate(c.var.deps, ADMIN, name, template);
   } catch (err) {
     return c.html(
-      <AppsPage apps={c.var.deps.apps.list()} csrf={c.var.csrfToken} error={(err as Error).message} name={name} />,
+      <AppsPage
+        apps={c.var.deps.apps.list()}
+        templates={c.var.deps.templates.list()}
+        csrf={c.var.csrfToken}
+        error={(err as Error).message}
+        name={name}
+        template={template}
+      />,
       errorStatus(err),
     );
   }

@@ -23,7 +23,8 @@ export class TemplateRegistry {
 
   /** Load every `<dir>/*\/template.json`. Throws on an invalid manifest. */
   constructor(readonly dir: string = DEFAULT_TEMPLATES_DIR) {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
       if (!entry.isDirectory()) continue;
       const tdir = join(dir, entry.name);
       const manifestPath = join(tdir, "template.json");

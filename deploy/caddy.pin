@@ -1,6 +1,6 @@
 # The Caddy release App Toolchest runs as its host proxy. scripts/fetch-caddy.sh
-# downloads it for scripts/install.sh and CI; the template image's Containerfile
-# uses the same version (a unit test keeps them in step).
+# downloads it for scripts/install.sh and CI; the Containerfiles in
+# templates/ use the same version (a unit test keeps them in step).
 #
 # To bump: change the version, then copy the two linux tarball lines from
 # https://github.com/caddyserver/caddy/releases/download/v<version>/caddy_<version>_checksums.txt

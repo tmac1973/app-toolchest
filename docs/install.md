@@ -9,7 +9,7 @@ App Toolchest runs as two systemd **user** units on a Linux machine: the manager
 - **Podman 4.9** or newer, working rootless for your user. `podman info` should print `rootless: true`.
 - **git**, **curl** and **tar**.
 - The shared libraries that headless Chromium needs for preview screenshots. Desktop installs usually have them already; servers and minimal installs usually don't.
-- About 2 GB of disk for the template image, plus whatever your apps use.
+- About 2 GB of disk for the template images, plus whatever your apps use.
 
 To see what's missing before you start, run the same check the installer runs:
 
@@ -84,7 +84,7 @@ cd ~/app-toolchest
 scripts/install.sh
 ```
 
-The script checks the prerequisites (and stops with a list of fixes if anything is missing), checks that headless Chromium starts, turns on the Podman API socket, builds everything, downloads Caddy, builds the `web-pocketbase` template image, and installs and starts two units:
+The script checks the prerequisites (and stops with a list of fixes if anything is missing), checks that headless Chromium starts, turns on the Podman API socket, builds everything, downloads Caddy, builds the template images, and installs and starts two units:
 
 | Unit | What it runs |
 | --- | --- |
@@ -136,7 +136,7 @@ scripts/uninstall.sh            # remove the units, keep all data
 scripts/uninstall.sh --purge    # also delete app containers and the data directory
 ```
 
-Without `--purge`, running `scripts/install.sh` again picks everything up where it was. `--purge` can't be undone: it deletes every app's code, database and backups. The template images stay either way; `podman images localhost/toolchest/web-pocketbase` lists them, one per template version, and `podman rmi` removes them.
+Without `--purge`, running `scripts/install.sh` again picks everything up where it was. `--purge` can't be undone: it deletes every app's code, database and backups. The template images stay either way; `podman images 'localhost/toolchest/*'` lists them, one per template version, and `podman rmi` removes them.
 
 ## Troubleshooting
 

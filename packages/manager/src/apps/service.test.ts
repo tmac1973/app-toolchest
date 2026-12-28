@@ -9,7 +9,7 @@ import type { ContainerRuntime, ContainerSpec } from "../runtime/types.js";
 import type { CaddyAdmin } from "../routing/caddy.js";
 import { PushHandler } from "../git/post-receive.js";
 import { apps as appsTable } from "../db/schema.js";
-import { insertAppRow, makeDeps, templatesWithPlain, type TestDeps } from "../testing/stack.test-helper.js";
+import { insertAppRow, makeDeps, type TestDeps } from "../testing/stack.test-helper.js";
 import type { AgentClient } from "./agent-client.js";
 import { appPaths } from "./paths.js";
 import { reconcile } from "./reconcile.js";
@@ -163,12 +163,12 @@ describe("waiting until an app serves", () => {
 describe("the container follows the template", () => {
   it.each([
     ["web-pocketbase", true],
-    ["plain", false],
+    ["static", false],
   ])("%s", async (id, pocketbase) => {
-    const templates = templatesWithPlain(join(root, "templates"));
+    const { templates } = deps;
     let made!: ContainerSpec;
     const runtime = { createContainer: (o: ContainerSpec) => ((made = o), Promise.resolve()) } as unknown as ContainerRuntime;
-    const service = new AppService({ ...deps, templates, runtime });
+    const service = new AppService({ ...deps, runtime });
     await service.reserve("web", "test", id);
     await service.createContainer("web", templates.get(id));
     expect("TC_PB_SUPERUSER_PASSWORD" in made.env!).toBe(pocketbase);

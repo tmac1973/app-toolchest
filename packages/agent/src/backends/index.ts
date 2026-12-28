@@ -1,6 +1,7 @@
 import type { Backend } from "@toolchest/shared/template";
 import type { AgentConfig } from "../config.js";
 import type { LogStore } from "../logs.js";
+import { NoBackend } from "./none.js";
 import { loadPocketBaseConfig, PocketBaseDriver } from "./pocketbase.js";
 import type { BackendDriver } from "./types.js";
 
@@ -9,8 +10,9 @@ export function createBackend(backend: Backend, config: AgentConfig, logs: LogSt
   switch (backend) {
     case "pocketbase":
       return new PocketBaseDriver(config, loadPocketBaseConfig(env), logs);
-    case "sqlite":
     case "none":
+      return new NoBackend(config);
+    case "sqlite":
       throw new Error(`This agent has no driver for backend "${backend}"`);
   }
 }

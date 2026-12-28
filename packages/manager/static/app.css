@@ -330,6 +330,7 @@ label.check {
 }
 
 label.check input {
+  flex: none;
   width: auto;
   margin: 0;
 }
