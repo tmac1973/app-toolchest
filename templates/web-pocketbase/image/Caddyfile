@@ -7,6 +7,11 @@
 }
 
 :8080 {
+	# The manager asks this before it calls the app healthy.
+	handle /_toolchest/health {
+		respond "ok" 200
+	}
+
 	@pocketbase path /api/* /_ /_/*
 	handle @pocketbase {
 		reverse_proxy 127.0.0.1:8090

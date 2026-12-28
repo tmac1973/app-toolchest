@@ -9,43 +9,40 @@ import { registerResources } from "./resources.js";
 import { registerAppTools } from "./tools/apps.js";
 import { registerExecTools } from "./tools/exec.js";
 import { registerJobTools } from "./tools/jobs.js";
-import { registerPocketBaseTools } from "./tools/pocketbase.js";
+import { mayUsePocketBase, POCKETBASE_HINT, registerPocketBaseTools } from "./tools/pocketbase.js";
 import { registerPreviewTools } from "./tools/preview.js";
 import { registerRuntimeTools } from "./tools/runtime.js";
 
-const EXEC_HINT = `app_exec runs shell commands in the container; use it only when no other tool fits.
-
-`;
-
-export const SERVER_INSTRUCTIONS = `App Toolchest hosts web apps (Vite + TypeScript + PocketBase) in containers. You write code in a local git clone; App Toolchest builds, runs and serves it.
+/** What clients read when they connect. Leaves out the tools this connection does not have. */
+export function serverInstructions(has: { exec: boolean; pocketbase: boolean }): string {
+  return `App Toolchest hosts web apps in containers. Each app is made from a template, which sets its stack: a frontend and, in some templates, a backend with data. You write code in a local git clone; App Toolchest builds, runs and serves it.
 
 Workflow:
 1. apps_list to see apps you can use, or apps_create to make a new one (templates_list shows the choices).
-2. app_connect to get a clone command; clone, then read AGENTS.md in the clone (also available as a resource).
+2. app_connect to get a clone command; clone, then read AGENTS.md in the clone (also available as a resource). It explains the app's stack and rules.
 3. Edit locally, commit, and \`git push toolchest main\`. Each push updates the app's preview URL.
 4. After every push, call app_sync_status until state is "synced" (or read the failure and fix it). app_logs has details.
-5. See the result with preview_screenshot (or preview_console for errors only). Check the schema with pb_collections and data with pb_records.
+5. See the result with preview_screenshot (or preview_console for errors only).${has.pocketbase ? ` ${POCKETBASE_HINT}` : ""}
 6. When it works, app_promote publishes main to the live URL. app_rollback undoes a bad promote.
 
 apps_create and app_promote return a job_id at once. Call job_status with it until status is succeeded, failed or cancelled; each call waits up to wait_sec for the job to end. Other tools return a job_id only when they take longer than 40 seconds. job_cancel stops a create or a promote you started.
 
-${EXEC_HINT}Tools that take an "app" only work for apps this connection was granted.`;
-
-/** Without the sentence about app_exec when the owner has switched it off. */
-const instructions = (allowExec: boolean) => (allowExec ? SERVER_INSTRUCTIONS : SERVER_INSTRUCTIONS.replace(EXEC_HINT, ""));
+${has.exec ? "app_exec runs shell commands in the container; use it only when no other tool fits.\n\n" : ""}Tools that take an "app" only work for apps this connection was granted.`;
+}
 
 /** A fresh MCP server for one request (stateless), with tools bound to the caller's grants. */
 export function buildMcpServer(ctx: McpContext): McpServer {
+  const has = { exec: ctx.deps.config.allowExec, pocketbase: mayUsePocketBase(ctx) };
   const server = new McpServer(
     { name: "app-toolchest", title: "App Toolchest", version: VERSION },
-    { instructions: instructions(ctx.deps.config.allowExec), capabilities: { tools: {}, resources: {} } },
+    { instructions: serverInstructions(has), capabilities: { tools: {}, resources: {} } },
   );
   registerAppTools(server, ctx);
   registerRuntimeTools(server, ctx);
   registerJobTools(server, ctx);
-  registerPocketBaseTools(server, ctx);
+  if (has.pocketbase) registerPocketBaseTools(server, ctx);
   registerPreviewTools(server, ctx);
-  if (ctx.deps.config.allowExec) registerExecTools(server, ctx);
+  if (has.exec) registerExecTools(server, ctx);
   registerResources(server, ctx);
   return server;
 }

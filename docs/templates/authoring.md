@@ -1,0 +1,111 @@
+# Writing a template
+
+A template decides what an app is made of: the container image it runs in, the starter files in its repository, and what stores its data. App Toolchest loads every directory under `templates/` that has a `template.json`. Start from a copy of [`web-pocketbase`](https://github.com/tmac1973/app-toolchest/tree/main/templates/web-pocketbase) and change what you need.
+
+```text
+templates/<id>/
+  template.json      the manifest
+  image/
+    Containerfile    how to build the image
+    Caddyfile        how the live site is served
+  starter/           the first commit of every new app
+    AGENTS.md        the manual for coding agents
+    package.json, package-lock.json, vite.config.ts, …
+```
+
+## The manifest
+
+```json
+{
+  "id": "web-pocketbase",
+  "version": "1.2.0",
+  "title": "Web app with PocketBase",
+  "description": "Vite + TypeScript frontend with a PocketBase backend, served by Caddy.",
+  "stack": "Vite + TypeScript frontend, and PocketBase for accounts, database, files and realtime.",
+  "backend": "pocketbase",
+  "processes": ["pocketbase", "vite", "caddy"],
+  "image": "localhost/toolchest/web-pocketbase:1.2.0",
+  "ports": { "preview": 5173, "live": 8080, "agent": 7070 },
+  "mounts": { "src": "/app/src", "pb_data": "/app/pb_data", "live": "/app/live", "build": "/app/build" },
+  "resources": { "memoryMb": 1024, "cpus": 1 }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Lowercase letters, digits and hyphens. Must match the directory name. |
+| `version` | `x.y.z`. See [Releasing a new version](#releasing-a-new-version). |
+| `title`, `description` | For people. |
+| `stack` | One sentence for coding agents. They read it when they choose a template, so say what an app can and can't do. |
+| `backend` | What stores the app's data. See [Backends](#backends). |
+| `processes` | Every process the agent runs in the container. `vite` and `caddy` are always among them; the rest comes from the backend. |
+| `image` | The local image name. End it with the version. |
+| `ports` | The ports inside the container. |
+| `mounts` | Where the app's directories appear in the container. `src`, `live` and `build` are required. `pb_data` belongs to the `pocketbase` backend, and only to it. |
+| `resources` | Memory and CPU limits for each app. |
+
+The manager checks every manifest when it starts, and refuses to start if one is invalid.
+
+## Backends
+
+The agent in each container runs Vite and Caddy, installs dependencies and builds releases in the same way for every template. Whatever is specific to a backend lives in a driver, and `backend` picks it.
+
+| Backend | Data | Status |
+| --- | --- | --- |
+| `pocketbase` | A PocketBase in the container, with its data in `pb_data` | Available |
+| `none` | None. Promotes skip the backup, and there is nothing to back up or restore. | Known to the manager; the agent has no driver yet |
+| `sqlite` | A SQLite file used by the app's own server | Reserved; no driver yet |
+
+An image whose backend has no driver won't start. To add one, implement `BackendDriver` from [`packages/agent/src/backends/types.ts`](https://github.com/tmac1973/app-toolchest/blob/main/packages/agent/src/backends/types.ts) and register it in `index.ts` beside it. The driver starts its processes, reacts to new code after a push, says when it is ready, and makes and restores backups.
+
+## The image
+
+The build context is the `image/` directory plus two files the manager adds: `agent.mjs`, the agent, and `template.json`. Copy both to `/opt/toolchest/` and make the agent the main process:
+
+```dockerfile
+COPY agent.mjs template.json /opt/toolchest/
+WORKDIR /app/src
+ENTRYPOINT ["tini", "--", "node", "/opt/toolchest/agent.mjs"]
+```
+
+The image also needs Node.js, npm, git, tini and Caddy. The agent expects the Caddyfile at `/etc/caddy/Caddyfile` and the directories at `/app/src`, `/app/live` and `/app/build`, so keep those paths in `mounts`.
+
+### The Caddyfile
+
+Caddy serves the live site on the live port. The promoted build is always at `/app/live/current`. Two rules apply:
+
+- Answer `/_toolchest/health` with status 200, even before the first promote. The manager calls an app healthy only once this route answers.
+- Answer 503 on other pages until something has been promoted.
+
+```text
+handle /_toolchest/health {
+	respond "ok" 200
+}
+```
+
+## The starter
+
+The starter must work with these commands, because the agent runs them:
+
+- `npm ci` whenever `package-lock.json` changes, so commit a lockfile that matches.
+- `npm run dev` for the preview. It has to listen on the preview port, on all interfaces.
+- `npm run build` for a promote. It writes the site to `dist/`, and must fail on type errors.
+
+`AGENTS.md` is what coding agents go by after cloning. Explain the stack, the push loop, how to store data, and which App Toolchest tools help. MCP clients can also read it as the resource `toolchest://templates/<id>/AGENTS.md`.
+
+## Trying it out
+
+Build the image, then restart App Toolchest and create an app from the template:
+
+```bash
+pnpm build
+pnpm --filter @toolchest/manager build-template <id> --force
+```
+
+App Toolchest builds an image only if its tag doesn't exist yet. While you work on a version, use `--force` after each change to `image/`, the manifest or the agent.
+
+## Releasing a new version
+
+Raise `version` for every change to the image, the manifest or the agent, together with the tag in `image` and the version label in the Containerfile. New apps get the new version. Existing apps keep the image they were created with until their owner [upgrades them](./web-pocketbase#upgrading-an-app).
+
+The manager therefore has to work with agents of every earlier version. The agent's status lists the optional `features` it supports, so check those before relying on something new.

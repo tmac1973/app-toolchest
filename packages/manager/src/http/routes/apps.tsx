@@ -18,6 +18,7 @@ import {
 import { AppsPage } from "../../ui/pages/apps.js";
 import { TerminalPage } from "../../ui/pages/terminal.js";
 import type { AppEnv } from "../context.js";
+import { logSources } from "./logs-sse.js";
 import { requireAdmin } from "../middleware/require-admin.js";
 
 export const appRoutes = new Hono<AppEnv>();
@@ -54,7 +55,7 @@ async function liveSection(c: Context<AppEnv>, name: string): Promise<LiveSectio
   try {
     list = await backups.list(name);
   } catch {
-    // The agent may be briefly unreachable (e.g. PocketBase restarting); fall back to records.
+    // The agent may be briefly unreachable (e.g. restarting); fall back to records.
     list = { live: false, backups: [] };
   }
   return { promotions: releases.list(name), backups: list.backups, backupsLive: list.live };
@@ -95,9 +96,13 @@ async function detailOr404(
 ) {
   const app = c.var.deps.apps.get(name);
   if (!app) return notFound(c, name);
-  const [git, live] = await Promise.all([gitSection(c, name, extra.newToken), liveSection(c, name)]);
+  const [git, live, sources] = await Promise.all([
+    gitSection(c, name, extra.newToken),
+    liveSection(c, name),
+    app.status === "running" ? logSources(c.var.deps, name) : [],
+  ]);
   return c.html(
-    <AppDetailPage app={app} csrf={c.var.csrfToken} error={error} git={git} live={live} shell={c.var.deps.config.allowExec} {...pageJobs(c, name)} />,
+    <AppDetailPage app={app} csrf={c.var.csrfToken} error={error} git={git} live={live} logSources={sources} shell={c.var.deps.config.allowExec} {...pageJobs(c, name)} />,
     status,
   );
 }

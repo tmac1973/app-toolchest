@@ -1,0 +1,51 @@
+/**
+ * A template's `template.json`. The manager reads it from `templates/`, and
+ * every image carries a copy that tells the agent which backend to run.
+ */
+import { z } from "zod";
+import { ProcessName } from "./agent-api.js";
+
+/** What stores an app's data. The agent has one driver for each. */
+export const Backend = z.enum(["pocketbase", "sqlite", "none"]);
+export type Backend = z.infer<typeof Backend>;
+
+const port = z.number().int().min(1).max(65535);
+const containerPath = z.string().regex(/^\/[^\0]*$/, "must be an absolute path");
+
+/** Directories an app can have on the host, and where the image expects them. */
+export const Mounts = z.strictObject({
+  src: containerPath,
+  live: containerPath,
+  build: containerPath,
+  pb_data: containerPath.optional(),
+});
+export type MountName = keyof z.infer<typeof Mounts>;
+
+/** Every template has these; the agent runs them itself. */
+const COMMON_PROCESSES = ["vite", "caddy"];
+
+export const TemplateManifest = z
+  .object({
+    id: z.string().regex(/^[a-z0-9-]+$/),
+    version: z.string().regex(/^\d+\.\d+\.\d+$/),
+    title: z.string().min(1),
+    description: z.string(),
+    /** One sentence for coding agents: what an app is built with. */
+    stack: z.string().min(1),
+    backend: Backend,
+    /** The names of all supervised processes, as the agent reports them. */
+    processes: z.array(ProcessName).min(1),
+    image: z.string().min(1),
+    ports: z.object({ preview: port, live: port, agent: port }),
+    mounts: Mounts,
+    resources: z.object({ memoryMb: z.number().int().min(128), cpus: z.number().positive() }),
+  })
+  .superRefine((t, ctx) => {
+    const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+    if (new Set(t.processes).size !== t.processes.length) issue("processes", "names must be unique");
+    for (const p of COMMON_PROCESSES) if (!t.processes.includes(p)) issue("processes", `must include "${p}"`);
+    if ((t.backend === "pocketbase") !== (t.mounts.pb_data !== undefined)) {
+      issue("mounts", 'pb_data goes with backend "pocketbase", and only with it');
+    }
+  });
+export type TemplateManifest = z.infer<typeof TemplateManifest>;

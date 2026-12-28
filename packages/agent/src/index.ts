@@ -1,7 +1,7 @@
 import { Agent } from "./agent.js";
-import { loadAgentConfig } from "./config.js";
+import { createBackend } from "./backends/index.js";
+import { loadAgentConfig, loadTemplate } from "./config.js";
 import { echoToStdout, LogStore } from "./logs.js";
-import { PocketBaseClient } from "./pocketbase.js";
 import { createAgentServer } from "./server.js";
 
 export { Agent } from "./agent.js";
@@ -11,8 +11,12 @@ export { createAgentServer } from "./server.js";
 export async function main(): Promise<void> {
   const config = loadAgentConfig();
   const logs = new LogStore(5000, config.echo ? echoToStdout : null);
-  const pb = new PocketBaseClient(`http://${config.pbHttp}`, config.pbSuperuserEmail, config.pbSuperuserPassword);
-  const agent = new Agent(config, logs, pb);
+  const template = loadTemplate();
+  const agent = new Agent(config, logs, createBackend(template.backend, config, logs, process.env));
+  const names = agent.processes().map((p) => p.name);
+  if (names.toSorted().join() !== template.processes.toSorted().join()) {
+    throw new Error(`template.json names the processes ${template.processes.join(", ")}, but this agent runs ${names.join(", ")}`);
+  }
 
   const server = createAgentServer(agent);
   await new Promise<void>((resolve) => server.listen(config.port, "0.0.0.0", resolve));

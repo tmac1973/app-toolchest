@@ -12,6 +12,7 @@ const shared = {
     alias: [
       { find: /^@toolchest\/shared$/, replacement: src("shared/src/index.ts") },
       { find: /^@toolchest\/shared\/agent-api$/, replacement: src("shared/src/agent-api.ts") },
+      { find: /^@toolchest\/shared\/template$/, replacement: src("shared/src/template.ts") },
     ],
   },
 };

@@ -4,8 +4,6 @@ import { canCancel, isActive, type JobView } from "../../jobs/service.js";
 import { isBusy, type AppView } from "../../apps/service.js";
 import type { CommitInfo } from "../../git/repos.js";
 import type { GitTokenInfo } from "../../git/tokens.js";
-import type { LogFilter } from "../../http/routes/logs-sse.js";
-import { agentApi } from "@toolchest/shared";
 import { ErrorNote, Layout } from "../layout.js";
 import { StatusBadge } from "./apps.js";
 
@@ -121,7 +119,7 @@ function ActionButton({ app, action, label, csrf }: { app: AppView; action: stri
  * Live logs over Server-Sent Events. Changing the source swaps in a new panel,
  * which closes the old stream and opens one for the new source.
  */
-export function LogsPanel({ app, source }: { app: string; source: LogFilter }) {
+export function LogsPanel({ app, source, sources }: { app: string; source: string; sources: string[] }) {
   return (
     <div id="logs-panel">
       <form
@@ -134,7 +132,7 @@ export function LogsPanel({ app, source }: { app: string; source: LogFilter }) {
         <label>
           Source{" "}
           <select name="source">
-            {(["all", ...agentApi.logSources] as const).map((s) => (
+            {sources.map((s) => (
               <option value={s} selected={s === source}>
                 {s}
               </option>
@@ -155,12 +153,12 @@ export function LogsPanel({ app, source }: { app: string; source: LogFilter }) {
   );
 }
 
-function LogsCard({ app }: { app: AppView }) {
+function LogsCard({ app, sources }: { app: AppView; sources: string[] }) {
   return (
     <section class="card">
       <h2>Logs</h2>
-      <p class="muted">PocketBase, Vite, Caddy, jobs and the agent, as they happen.</p>
-      <LogsPanel app={app.name} source="all" />
+      <p class="muted">Every process in the container, jobs and the agent, as they happen.</p>
+      <LogsPanel app={app.name} source="all" sources={sources} />
     </section>
   );
 }
@@ -390,7 +388,7 @@ function BackupsCard({ app, csrf, live }: { app: AppView; csrf: string; live: Li
     <section class="card">
       <h2>Backups</h2>
       <p class="muted">
-        PocketBase data. A backup is taken automatically before every promote.
+        The app's data. A backup is taken automatically before every promote.
         {!live.backupsLive && " The app is not running, so only recorded backups are listed."}
       </p>
       {live.backups.length === 0 ? (
@@ -487,12 +485,14 @@ export function AppDetailPage({
   git,
   live,
   shell,
+  logSources = ["all"],
   jobs = [],
   focus,
 }: {
   app: AppView;
   csrf: string;
   error?: string | undefined;
+  logSources?: string[];
   git?: GitSection | undefined;
   live?: LiveSection | undefined;
   /** Whether the owner allows shell access (`allowExec`). */
@@ -564,8 +564,8 @@ export function AppDetailPage({
       {app.updateTo && (app.status === "running" || app.status === "stopped") && <UpgradeCard app={app} csrf={csrf} />}
       {git && live && !busy && <LiveCard app={app} csrf={csrf} git={git} live={live} />}
       {git && !busy && <GitCard app={app} csrf={csrf} git={git} />}
-      {live && !busy && <BackupsCard app={app} csrf={csrf} live={live} />}
-      {app.status === "running" && <LogsCard app={app} />}
+      {live && !busy && app.backend !== "none" && <BackupsCard app={app} csrf={csrf} live={live} />}
+      {app.status === "running" && <LogsCard app={app} sources={logSources} />}
 
       {!busy && (
         <section class="card danger">

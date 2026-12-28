@@ -1,4 +1,4 @@
-import { logSources, type LogLine, type LogSource } from "@toolchest/shared/agent-api";
+import type { LogLine, LogSource } from "@toolchest/shared/agent-api";
 
 interface Stored extends LogLine {
   seq: number;
@@ -30,30 +30,28 @@ class Ring<T> {
 
 /** Per-source ring buffers of recent output lines. */
 export class LogStore {
-  private readonly rings: Record<LogSource, Ring<Stored>>;
+  /** Created on first use: the processes differ per template. */
+  private readonly rings = new Map<LogSource, Ring<Stored>>();
   private seq = 0;
 
   constructor(
-    capacity = 5000,
+    private readonly capacity = 5000,
     private readonly echo: ((line: LogLine) => void) | null = null,
     private readonly now: () => number = Date.now,
-  ) {
-    this.rings = Object.fromEntries(logSources.map((s) => [s, new Ring<Stored>(capacity)])) as Record<
-      LogSource,
-      Ring<Stored>
-    >;
-  }
+  ) {}
 
   append(source: LogSource, stream: "stdout" | "stderr", text: string): void {
     const line: Stored = { ts: this.now(), source, stream, text, seq: this.seq++ };
-    this.rings[source].push(line);
+    let ring = this.rings.get(source);
+    if (!ring) this.rings.set(source, (ring = new Ring<Stored>(this.capacity)));
+    ring.push(line);
     this.echo?.(line);
   }
 
-  /** Lines from one source or all, oldest first, after `since` (ms), limited to the last `tail`. */
-  query(opts: { source?: LogSource | "all"; since?: number | undefined; tail?: number } = {}): LogLine[] {
-    const sources = !opts.source || opts.source === "all" ? logSources : [opts.source];
-    let lines = sources.flatMap((s) => this.rings[s].toArray());
+  /** Lines from one source or `all`, oldest first, after `since` (ms), limited to the last `tail`. */
+  query(opts: { source?: LogSource; since?: number | undefined; tail?: number } = {}): LogLine[] {
+    const sources = !opts.source || opts.source === "all" ? [...this.rings.keys()] : [opts.source];
+    let lines = sources.flatMap((s) => this.rings.get(s)?.toArray() ?? []);
     if (sources.length > 1) lines.sort((a, b) => a.seq - b.seq);
     if (opts.since !== undefined) {
       const since = opts.since;

@@ -46,7 +46,7 @@ export function registerAppTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Create app",
       description:
-        "Create a new web app from a template (default web-pocketbase: Vite + TypeScript + PocketBase). Returns a job_id at once; setting the app up takes up to a few minutes. Call job_status until the job has succeeded, then app_connect to clone the app. If it fails, the app is removed again and the name is free.",
+        `Create a new web app from a template. ${templates.list().map((t) => `${t.id}: ${t.stack}`).join(" ")} Returns a job_id at once; setting the app up takes up to a few minutes. Call job_status until the job has succeeded, then app_connect to clone the app. If it fails, the app is removed again and the name is free.`,
       input: {
         name: z
           .string()
@@ -76,7 +76,7 @@ export function registerAppTools(server: McpServer, ctx: McpContext): void {
     "templates_list",
     {
       title: "List templates",
-      description: "The templates apps_create can use, with what each contains.",
+      description: "The templates apps_create can use, with the stack of each and its backend: what stores the app's data, or none.",
       input: {},
       annotations: { readOnlyHint: true },
     },
@@ -86,6 +86,8 @@ export function registerAppTools(server: McpServer, ctx: McpContext): void {
           id: t.id,
           title: t.title,
           description: t.description,
+          stack: t.stack,
+          backend: t.backend,
           version: t.version,
           supports_empty: false,
         })),
@@ -99,7 +101,7 @@ export function registerAppTools(server: McpServer, ctx: McpContext): void {
     {
       title: "App status",
       description:
-        "Status of one app: container and process states, the commit on preview, the commit on live, and the last promotion.",
+        "Status of one app: its template and backend, container and process states, the commit on preview, the commit on live, and the last promotion.",
       input: { app: appArg },
       annotations: { readOnlyHint: true },
     },
@@ -125,6 +127,9 @@ export function registerAppTools(server: McpServer, ctx: McpContext): void {
       const last = releases.list(app, 1)[0];
       return {
         app,
+        template: view.template,
+        templateVersion: view.templateVersion,
+        backend: view.backend,
         status: view.status,
         statusDetail: view.statusDetail,
         previewUrl: view.urls.preview,

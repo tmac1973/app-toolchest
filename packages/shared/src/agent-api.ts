@@ -4,8 +4,16 @@
  */
 import { z } from "zod";
 
-export const processNames = ["pocketbase", "vite", "caddy"] as const;
-export const ProcessName = z.enum(processNames);
+/** Log sources every agent has, beside one for each process. */
+export const agentLogSources = ["job", "agent"] as const;
+
+const Name = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, "expected a lowercase name");
+
+/** Which processes there are depends on the app's template. */
+export const ProcessName = Name.refine(
+  (n) => n !== "all" && !(agentLogSources as readonly string[]).includes(n),
+  "this name is reserved",
+);
 export type ProcessName = z.infer<typeof ProcessName>;
 
 export const ProcessState = z.enum(["starting", "running", "crashed", "stopped"]);
@@ -17,6 +25,8 @@ export const ProcessStatus = z.object({
   pid: z.number().int().nullable(),
   restarts: z.number().int(),
   startedAt: z.number().nullable(),
+  /** Whether it should be running now. Agents from before this field do not say. */
+  wanted: z.boolean().optional(),
 });
 export type ProcessStatus = z.infer<typeof ProcessStatus>;
 
@@ -65,6 +75,11 @@ export const StatusResponse = z.object({
   syncCommit: z.string().nullable(),
   /** Commit that `live/current` points at, or null if nothing is promoted. */
   liveCommit: z.string().nullable(),
+  /**
+   * True when every wanted process runs and the backend answers. Agents from
+   * before this field do not say, and their images have no `/_toolchest/health`.
+   */
+  ready: z.boolean().optional(),
   /** See `agentFeatures`. Agents from before this field report none. */
   features: z.array(z.string()).default([]),
 });
@@ -99,16 +114,16 @@ export const BackupReason = z.enum(["promote", "manual"]);
 export const BackupRequest = z.object({ reason: BackupReason });
 export type BackupRequest = z.infer<typeof BackupRequest>;
 
-/** PocketBase backup names: lowercase, digits, `_`, `-`, ending in `.zip`. */
-export const BackupName = z.string().regex(/^[a-z0-9_-]+\.zip$/, "invalid backup name");
+/** A plain file name; the extension depends on the backend. */
+export const BackupName = z.string().regex(/^[a-z0-9_-]+(\.[a-z0-9]+)+$/, "invalid backup name");
 export const RestoreRequest = z.object({ name: BackupName });
 export type RestoreRequest = z.infer<typeof RestoreRequest>;
 
 export const JobAccepted = z.object({ jobId: z.string() });
 export type JobAccepted = z.infer<typeof JobAccepted>;
 
-export const logSources = ["pocketbase", "vite", "caddy", "job", "agent"] as const;
-export const LogSource = z.enum(logSources);
+/** A process name or one of `agentLogSources`. */
+export const LogSource = Name;
 export type LogSource = z.infer<typeof LogSource>;
 
 export const LogLine = z.object({
@@ -120,7 +135,7 @@ export const LogLine = z.object({
 export type LogLine = z.infer<typeof LogLine>;
 
 export const LogsQuery = z.object({
-  source: z.union([LogSource, z.literal("all")]).default("all"),
+  source: LogSource.default("all"),
   /** Only lines with `ts` greater than this (ms since epoch). */
   since: z.coerce.number().optional(),
   tail: z.coerce.number().int().min(1).max(5000).default(200),

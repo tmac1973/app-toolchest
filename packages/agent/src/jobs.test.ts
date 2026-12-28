@@ -5,7 +5,7 @@ import { makeEnv, SHA_A, SHA_B, SHA_C, waitFor, writeSource, type TestEnv } from
 import { JobQueue, MAX_PENDING, QueueFull } from "./jobs.js";
 import { LogStore } from "./logs.js";
 import { runCommand } from "./run.js";
-import { migrationStatus } from "./migrations.js";
+import { migrationStatus } from "./backends/pocketbase-migrations.js";
 
 describe("JobQueue", () => {
   it("runs jobs one at a time, in order", async () => {
@@ -115,7 +115,7 @@ describe("Agent jobs", { timeout: 20_000 }, () => {
   let env: TestEnv;
   afterEach(async () => env?.cleanup());
 
-  const pbStarts = () => readFileSync(join(env.config.pbData, ".fake-pb-starts"), "utf8").trim().split("\n").length;
+  const pbStarts = () => readFileSync(join(env.pb.data, ".fake-pb-starts"), "utf8").trim().split("\n").length;
 
   it("boots: superuser, PocketBase, Caddy, then a sync that installs and starts Vite", async () => {
     env = await makeEnv();
@@ -131,8 +131,31 @@ describe("Agent jobs", { timeout: 20_000 }, () => {
       ["caddy", "running"],
     ]);
     expect(status.lastJob).toMatchObject({ type: "sync", status: "succeeded", result: { installed: true } });
-    expect(readFileSync(join(env.config.pbData, ".fake-superuser"), "utf8").trim()).toBe("admin@test.toolchest.local");
+    expect(readFileSync(join(env.pb.data, ".fake-superuser"), "utf8").trim()).toBe("admin@test.toolchest.local");
     expect(env.npmCalls()).toEqual(["ci src", "dev src"]);
+  });
+
+  it("is ready when every wanted process runs and the backend answers", async () => {
+    env = await makeEnv({ withSource: false });
+    const vite = async () => (await env.agent.status()).processes.find((p) => p.name === "vite");
+    expect((await env.agent.status()).ready).toBe(false);
+    await env.agent.boot();
+    // Without code nobody wants Vite, so it does not count.
+    await waitFor(async () => (await env.agent.status()).ready === true);
+    expect(await vite()).toMatchObject({ wanted: false, state: "stopped" });
+
+    writeSource(env.config.srcDir);
+    await env.agent.jobs.wait(env.agent.enqueueSync(SHA_A).id);
+    await waitFor(async () => (await env.agent.status()).ready === true);
+    const running = (await vite())!;
+    expect(running).toMatchObject({ wanted: true, state: "running" });
+    process.kill(-running.pid!, "SIGKILL");
+    await waitFor(async () => (await vite())?.state === "crashed");
+    expect((await env.agent.status()).ready).toBe(false);
+    await waitFor(async () => (await env.agent.status()).ready === true);
+
+    await env.agent.backend.shutdown();
+    expect((await env.agent.status()).ready).toBe(false);
   });
 
   it("boots with empty src: Vite stays stopped until the first sync", async () => {
@@ -202,7 +225,7 @@ describe("Agent jobs", { timeout: 20_000 }, () => {
     const job = await env.agent.jobs.wait(env.agent.enqueueSync(SHA_B).id);
     expect(job.result).toMatchObject({ pocketbaseRestarted: true });
     expect(pbStarts()).toBe(2);
-    expect(await migrationStatus(env.config.srcDir, env.config.pbData)).toEqual({
+    expect(await migrationStatus(env.config.srcDir, env.pb.data)).toEqual({
       applied: ["1700000000_notes.js"],
       pending: [],
     });
@@ -222,7 +245,7 @@ describe("Agent jobs", { timeout: 20_000 }, () => {
     const job = await env.agent.jobs.wait(env.agent.enqueueSync(SHA_A).id);
     expect(job.status).toBe("failed");
     expect(job.error).toMatch(/did not become healthy/);
-    expect((await migrationStatus(env.config.srcDir, env.config.pbData)).pending).toEqual(["1700000001_bad.js"]);
+    expect((await migrationStatus(env.config.srcDir, env.pb.data)).pending).toEqual(["1700000001_bad.js"]);
     expect(env.logs.query({ source: "pocketbase" }).some((l) => /migration 1700000001_bad.js failed/.test(l.text))).toBe(
       true,
     );
@@ -339,18 +362,18 @@ describe("Agent jobs", { timeout: 20_000 }, () => {
     expect(backup.status).toBe("succeeded");
     const name = backup.result?.name as string;
     expect(name).toMatch(/^promote-\d{8}-\d{6}-\d{3}\.zip$/);
-    expect((await env.agent.pb.listBackups()).map((b) => b.key)).toContain(name);
+    expect((await env.agent.backend.listBackups()).map((b) => b.key)).toContain(name);
 
     const restore = await env.agent.jobs.wait(env.agent.enqueueRestore(name).id);
     expect(restore.status).toBe("succeeded");
-    expect(readFileSync(join(env.config.pbData, ".fake-pb-restores"), "utf8").trim()).toBe(name);
+    expect(readFileSync(join(env.pb.data, ".fake-pb-restores"), "utf8").trim()).toBe(name);
   });
 
   it("a restore that PocketBase accepts but never carries out fails", async () => {
     env = await makeEnv();
     await env.agent.boot();
     await env.agent.jobs.idle();
-    writeFileSync(join(env.config.pbData, "backups", "bad.zip"), "junk");
+    writeFileSync(join(env.pb.data, "backups", "bad.zip"), "junk");
     const restore = await env.agent.jobs.wait(env.agent.enqueueRestore("bad.zip").id);
     expect(restore).toMatchObject({ status: "failed" });
     expect(restore.error).toMatch(/did not restart within 5000 ms.*may be damaged/);

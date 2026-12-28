@@ -1,12 +1,15 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startCreate } from "../jobs/operations.js";
-import type { ContainerRuntime } from "../runtime/types.js";
+import type { ContainerRuntime, ContainerSpec } from "../runtime/types.js";
 import type { CaddyAdmin } from "../routing/caddy.js";
 import { PushHandler } from "../git/post-receive.js";
-import { insertAppRow, makeDeps, type TestDeps } from "../testing/stack.test-helper.js";
+import { apps as appsTable } from "../db/schema.js";
+import { insertAppRow, makeDeps, templatesWithPlain, type TestDeps } from "../testing/stack.test-helper.js";
 import type { AgentClient } from "./agent-client.js";
 import { appPaths } from "./paths.js";
 import { reconcile } from "./reconcile.js";
@@ -108,5 +111,71 @@ describe("push sync", () => {
     const { auditLog } = await import("../db/schema.js");
     const actions = deps.db.select().from(auditLog).all().map((r) => r.action);
     expect(actions).toEqual(["git.push"]);
+  });
+});
+
+describe("waiting until an app serves", () => {
+  const servers: Server[] = [];
+  afterEach(() => servers.splice(0).forEach((s) => s.close()));
+
+  const listen = async (answer: (path: string) => { status: number; body?: unknown }): Promise<number> => {
+    const server = createServer((req, res) => {
+      const { status, body } = answer(req.url ?? "/");
+      res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body ?? {}));
+    });
+    servers.push(server);
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    return (server.address() as AddressInfo).port;
+  };
+
+  /** An app whose agent answers with `status`, and whose live port answers 200 only on `liveRoute`. */
+  const app = async (status: object, liveRoute: string) => {
+    await apps.reserve("web", "test");
+    const body = { currentJob: null, lastJob: null, syncCommit: null, liveCommit: null, ...status };
+    const agentPort = await listen(() => ({ status: 200, body }));
+    const livePort = await listen((path) => ({ status: path === liveRoute ? 200 : 503 }));
+    const previewPort = await listen(() => ({ status: 200 }));
+    deps.db.update(appsTable).set({ agentPort, livePort, previewPort }).run();
+  };
+  const proc = (name: string, state: string) => ({ name, state, pid: null, restarts: 0, startedAt: null });
+
+  it("believes an agent that reports ready, and asks the health route", async () => {
+    await app({ ready: true, processes: [proc("vite", "stopped")] }, "/_toolchest/health");
+    await expect(apps.waitHealthy("web", 1000)).resolves.toMatchObject({ ready: true });
+  });
+
+  it("does not take running processes for ready", async () => {
+    await app({ ready: false, processes: [proc("vite", "running")] }, "/_toolchest/health");
+    await expect(apps.waitHealthy("web", 700)).rejects.toThrow(/did not become healthy/);
+  });
+
+  it("an agent from before `ready`: every process has to run, and PocketBase to answer", async () => {
+    await app({ processes: [proc("pocketbase", "running"), proc("vite", "running")] }, "/api/health");
+    await expect(apps.waitHealthy("web", 1000)).resolves.toMatchObject({ processes: [{ name: "pocketbase" }, { name: "vite" }] });
+  });
+
+  it("an agent from before `ready` with a crashed process is not healthy", async () => {
+    await app({ processes: [proc("pocketbase", "running"), proc("vite", "crashed")] }, "/api/health");
+    await expect(apps.waitHealthy("web", 700)).rejects.toThrow(/vite=crashed/);
+  });
+});
+
+describe("the container follows the template", () => {
+  it.each([
+    ["web-pocketbase", true],
+    ["plain", false],
+  ])("%s", async (id, pocketbase) => {
+    const templates = templatesWithPlain(join(root, "templates"));
+    let made!: ContainerSpec;
+    const runtime = { createContainer: (o: ContainerSpec) => ((made = o), Promise.resolve()) } as unknown as ContainerRuntime;
+    const service = new AppService({ ...deps, templates, runtime });
+    await service.reserve("web", "test", id);
+    await service.createContainer("web", templates.get(id));
+    expect("TC_PB_SUPERUSER_PASSWORD" in made.env!).toBe(pocketbase);
+    expect(made.binds!.some((b) => b.hostPath.endsWith("/pb_data"))).toBe(pocketbase);
+    expect(made.binds!.map((b) => b.containerPath)).toEqual(expect.arrayContaining(["/app/src", "/app/live", "/app/build"]));
+    const row = deps.db.select().from(appsTable).get()!;
+    expect(row.pbSuperuserEmail !== "").toBe(pocketbase);
+    expect(row.pbSuperuserPasswordEnc !== "").toBe(pocketbase);
   });
 });

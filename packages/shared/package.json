@@ -16,6 +16,11 @@
       "source": "./src/agent-api.ts",
       "types": "./dist/agent-api.d.ts",
       "default": "./dist/agent-api.js"
+    },
+    "./template": {
+      "source": "./src/template.ts",
+      "types": "./dist/template.d.ts",
+      "default": "./dist/template.js"
     }
   },
   "dependencies": {

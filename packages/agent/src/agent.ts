@@ -1,74 +1,49 @@
 import { cp, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
-import { agentFeatures, type Job, type ProcessName, type StatusResponse } from "@toolchest/shared/agent-api";
-import { processCommands, type AgentConfig } from "./config.js";
-import { hashFile, hashTrees, swapSymlink, symlinkTargetName, readText, writeAtomic } from "./files.js";
+import { agentFeatures, type Job, type StatusResponse } from "@toolchest/shared/agent-api";
+import type { BackendDriver } from "./backends/types.js";
+import type { AgentConfig } from "./config.js";
+import { hashFile, swapSymlink, symlinkTargetName, readText, writeAtomic } from "./files.js";
 import { JobFailed, JobQueue, type JobContext } from "./jobs.js";
 import type { LogStore } from "./logs.js";
-import { recordApplied } from "./migrations.js";
-import type { PocketBaseApi } from "./pocketbase.js";
-import { runCommand } from "./run.js";
-import { ManagedProcess } from "./supervisor.js";
+import { HttpError } from "./http-error.js";
+import { ManagedProcess, processOptions } from "./supervisor.js";
 
 const LOCK_HASH_FILE = ".tc-lock-hash";
 
 /**
- * The agent: owns the supervised processes, the job queue and the
- * on-disk layout of `/app` (src, build, live, pb_data).
+ * The agent: owns Vite, Caddy, the job queue and the on-disk layout of `/app`
+ * (src, build, live). What stores the app's data is up to the backend driver.
  */
 export class Agent {
   readonly jobs: JobQueue;
-  readonly procs: Record<ProcessName, ManagedProcess>;
+  readonly procs: Record<"vite" | "caddy", ManagedProcess>;
   private syncCommit: string | null = null;
-  /** Hash of pb_migrations + pb_hooks when PocketBase last started. */
-  private pbTreeHash: string | null = null;
+  /** Set at the end of boot; until then an idle agent is not a ready one. */
+  private booted = false;
 
   constructor(
     readonly config: AgentConfig,
     readonly logs: LogStore,
-    readonly pb: PocketBaseApi,
+    readonly backend: BackendDriver,
   ) {
     this.jobs = new JobQueue(logs);
-    const cmds = processCommands(config);
-    const procOpts = {
-      cwd: config.srcDir,
-      logs,
-      backoffBaseMs: config.backoffBaseMs,
-      backoffMaxMs: config.backoffMaxMs,
-      killTimeoutMs: config.killTimeoutMs,
-    };
+    const opts = processOptions(config, logs);
     this.procs = {
-      pocketbase: new ManagedProcess("pocketbase", cmds.pocketbase, procOpts),
-      vite: new ManagedProcess("vite", cmds.vite, procOpts),
-      caddy: new ManagedProcess("caddy", cmds.caddy, procOpts),
+      vite: new ManagedProcess("vite", [config.npmBin, "run", "dev"], opts),
+      caddy: new ManagedProcess("caddy", [config.caddyBin, "run", "--config", config.caddyConfig, "--adapter", "caddyfile"], opts),
     };
   }
 
-  /**
-   * Boot order: superuser upsert → PocketBase (wait healthy) → Caddy →
-   * initial sync job (installs deps and starts Vite) if there is code.
-   */
+  processes(): ManagedProcess[] {
+    return [...this.backend.processes(), this.procs.vite, this.procs.caddy];
+  }
+
+  /** Boot order: backend, Caddy, then an initial sync job (installs deps and starts Vite) if there is code. */
   async boot(): Promise<void> {
     const c = this.config;
     await mkdir(join(c.liveDir, "releases"), { recursive: true });
-    await mkdir(c.pbData, { recursive: true });
-
-    if (c.pbSuperuserEmail && c.pbSuperuserPassword) {
-      const { exitCode } = await runCommand(
-        [c.pbBin, "superuser", "upsert", c.pbSuperuserEmail, c.pbSuperuserPassword, "--dir", c.pbData],
-        { cwd: c.srcDir, onLine: (s, l) => this.logs.append("pocketbase", s, l) },
-      );
-      if (exitCode !== 0) this.logs.append("agent", "stderr", `superuser upsert failed (exit ${exitCode})`);
-    }
-
-    try {
-      await this.startPocketBase();
-    } catch (err) {
-      // Keep booting: the supervisor keeps retrying PocketBase, and the
-      // manager needs the control API up to read the logs and see why.
-      this.logs.append("agent", "stderr", (err as Error).message);
-    }
+    await this.backend.boot();
     this.procs.caddy.start();
 
     if ((await readText(join(c.srcDir, "package.json"))) !== null) {
@@ -76,16 +51,20 @@ export class Agent {
     } else {
       this.logs.append("agent", "stdout", "no package.json in src yet; vite waits for the first sync");
     }
+    this.booted = true;
   }
 
   async shutdown(): Promise<void> {
     this.jobs.cancelAll();
-    await Promise.all(Object.values(this.procs).map((p) => p.stop()));
+    await Promise.all([this.backend.shutdown(), this.procs.vite.stop(), this.procs.caddy.stop()]);
   }
 
   async status(): Promise<StatusResponse> {
+    const processes = this.processes().map((p) => p.status());
+    const up = this.booted && processes.every((p) => !p.wanted || p.state === "running");
     return {
-      processes: Object.values(this.procs).map((p) => p.status()),
+      processes,
+      ready: up && (await this.backend.ready()),
       currentJob: this.jobs.currentJob(),
       lastJob: this.jobs.lastJob(),
       syncCommit: this.syncCommit,
@@ -94,11 +73,13 @@ export class Agent {
     };
   }
 
-  async restart(which: ProcessName | "all"): Promise<void> {
-    const names: ProcessName[] = which === "all" ? ["pocketbase", "caddy", "vite"] : [which];
+  async restart(which: string): Promise<void> {
+    const backend = this.backend.processes().map((p) => p.name);
+    const names = which === "all" ? [...backend, "caddy", "vite"] : [which];
     for (const name of names) {
-      if (name === "pocketbase") await this.startPocketBase(true);
-      else await this.procs[name].restart();
+      if (backend.includes(name)) await this.backend.restart(name);
+      else if (name === "vite" || name === "caddy") await this.procs[name].restart();
+      else throw new HttpError(400, `process: no process "${name}"; there are ${[...backend, "vite", "caddy"].join(", ")}`);
     }
   }
 
@@ -117,34 +98,31 @@ export class Agent {
   }
 
   enqueueBackup(reason: "promote" | "manual"): Job {
-    return this.jobs.enqueue("backup", (ctx) => this.backup(ctx, reason));
+    return this.jobs.enqueue("backup", async (ctx) => ({ name: await this.backend.backup(ctx, reason) }));
   }
 
   enqueueRestore(name: string): Job {
-    return this.jobs.enqueue("restore", (ctx) => this.restore(ctx, name));
+    return this.jobs.enqueue("restore", async (ctx) => {
+      await this.backend.restore(ctx, name);
+      return { name };
+    });
   }
 
   /**
-   * After a checkout into src: install deps if the lockfile changed, restart
-   * PocketBase if migrations/hooks changed, and make sure Vite is running.
+   * After a checkout into src: install deps if the lockfile changed, update
+   * the backend if its code changed, and make sure Vite is running.
    */
   private async sync(ctx: JobContext, commit: string | null): Promise<Record<string, unknown>> {
     const src = this.config.srcDir;
     if ((await readText(join(src, "package.json"))) === null) {
       ctx.log("no package.json; nothing to install");
       this.syncCommit = commit;
-      return { installed: false, pocketbaseRestarted: false };
+      return { installed: false };
     }
 
     const installed = await this.installIfNeeded(ctx, src);
 
-    let pocketbaseRestarted = false;
-    const treeHash = await hashTrees([join(src, "pb_migrations"), join(src, "pb_hooks")]);
-    if (treeHash !== this.pbTreeHash) {
-      ctx.log("pb_migrations or pb_hooks changed; restarting PocketBase");
-      await this.startPocketBase(true);
-      pocketbaseRestarted = true;
-    }
+    const backend = await this.backend.afterSync(ctx);
 
     if (installed && this.procs.vite.isRunning) {
       ctx.log("dependencies changed; restarting vite");
@@ -155,7 +133,7 @@ export class Agent {
     }
 
     this.syncCommit = commit;
-    return { installed, pocketbaseRestarted };
+    return { installed, ...backend };
   }
 
   /** `npm ci` when node_modules is missing or the lockfile hash changed. Returns true if it ran. */
@@ -249,69 +227,6 @@ export class Agent {
     ctx.checkpoint();
     return this.goLive(ctx, commit, keep);
   }
-
-  private async backup(ctx: JobContext, reason: "promote" | "manual"): Promise<Record<string, unknown>> {
-    const name = `${reason}-${timestamp()}.zip`;
-    ctx.log(`creating PocketBase backup ${name}`);
-    await this.pb.createBackup(name);
-    return { name };
-  }
-
-  private async restore(ctx: JobContext, name: string): Promise<Record<string, unknown>> {
-    ctx.log(`restoring PocketBase backup ${name}`);
-    const askedAt = Date.now();
-    await this.pb.restoreBackup(name);
-    await this.waitForPocketBaseRestart(askedAt);
-    await this.waitForPocketBase();
-    await recordApplied(this.config.srcDir, this.config.pbData);
-    ctx.log("PocketBase is back up");
-    return { name };
-  }
-
-  // ---- PocketBase lifecycle ----
-
-  /** (Re)start PocketBase, wait until healthy, then record applied migrations. */
-  private async startPocketBase(restart = false): Promise<void> {
-    const proc = this.procs.pocketbase;
-    if (restart) await proc.stop();
-    const treeHash = await hashTrees([
-      join(this.config.srcDir, "pb_migrations"),
-      join(this.config.srcDir, "pb_hooks"),
-    ]);
-    proc.start();
-    await this.waitForPocketBase();
-    this.pbTreeHash = treeHash;
-    await recordApplied(this.config.srcDir, this.config.pbData);
-  }
-
-  /**
-   * PocketBase accepts a restore, unpacks the backup and then replaces its own
-   * process: same pid, and /api/health may never miss a beat. The line it
-   * prints at every start is the only sign that the data was replaced. A
-   * damaged backup is accepted too, but then no restart follows.
-   */
-  private async waitForPocketBaseRestart(since: number): Promise<void> {
-    const deadline = Date.now() + this.config.pbReadyTimeoutMs;
-    while (Date.now() < deadline) {
-      const lines = this.logs.query({ source: "pocketbase", since: since - 1 });
-      if (lines.some((l) => l.text.includes("Server started at"))) return;
-      await sleep(100);
-    }
-    throw new JobFailed(
-      `PocketBase did not restart within ${this.config.pbReadyTimeoutMs} ms of the restore; the backup may be damaged, or too large to unpack in that time`,
-    );
-  }
-
-  private async waitForPocketBase(): Promise<void> {
-    const deadline = Date.now() + this.config.pbReadyTimeoutMs;
-    while (Date.now() < deadline) {
-      if (await this.pb.healthy()) return;
-      await sleep(200);
-    }
-    throw new JobFailed(
-      `PocketBase did not become healthy within ${this.config.pbReadyTimeoutMs} ms; check the pocketbase logs (a bad migration is the usual cause)`,
-    );
-  }
 }
 
 async function isDir(path: string): Promise<boolean> {
@@ -320,13 +235,4 @@ async function isDir(path: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-/** `20261130-185500-123` in UTC: valid in PocketBase backup names and sortable. */
-function timestamp(d = new Date()): string {
-  const p = (n: number, w = 2) => String(n).padStart(w, "0");
-  return (
-    `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}-` +
-    `${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}-${p(d.getUTCMilliseconds(), 3)}`
-  );
 }

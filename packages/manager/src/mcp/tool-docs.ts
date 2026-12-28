@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { Deps } from "../http/context.js";
-import { buildMcpServer, SERVER_INSTRUCTIONS } from "./server.js";
+import { buildMcpServer, serverInstructions } from "./server.js";
 
 /** The full tool list, as a client with every grant would see it. */
 export async function listAllTools(deps: Deps): Promise<Tool[]> {
@@ -97,14 +97,14 @@ export function renderToolReference(tools: Tool[]): string {
     "",
     "# MCP tools",
     "",
-    `App Toolchest's MCP server has ${tools.length} tools. A connection sees all of them, but tools that take an \`app\` only work for apps the connection was granted, and \`apps_create\` needs the **Create apps** grant. \`app_exec\` is missing if the owner has switched shell access off (\`allowExec = false\`).`,
+    `App Toolchest's MCP server has ${tools.length} tools. A connection sees all of them, with two exceptions: the \`pb_*\` tools appear only if it was granted an app that uses PocketBase or may create apps, and \`app_exec\` is missing if the owner has switched shell access off (\`allowExec = false\`). Tools that take an \`app\` only work for apps the connection was granted, and \`apps_create\` needs the **Create apps** grant.`,
     "",
     "## Server instructions",
     "",
     "Clients receive these instructions when they connect:",
     "",
     "```text",
-    SERVER_INSTRUCTIONS,
+    serverInstructions({ exec: true, pocketbase: true }),
     "```",
     "",
   ];

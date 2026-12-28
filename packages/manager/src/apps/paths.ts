@@ -1,11 +1,9 @@
 import { join } from "node:path";
+import type { MountName } from "@toolchest/shared";
 
-export interface AppPaths {
+/** One host directory per mount a template may have. An app only has those of its template. */
+export interface AppPaths extends Record<MountName, string> {
   root: string;
-  src: string;
-  pbData: string;
-  live: string;
-  build: string;
 }
 
 /** Host directories for an app: `<dataDir>/apps/<app>/{src,pb_data,live,build}`. */
@@ -14,7 +12,7 @@ export function appPaths(dataDir: string, name: string): AppPaths {
   return {
     root,
     src: join(root, "src"),
-    pbData: join(root, "pb_data"),
+    pb_data: join(root, "pb_data"),
     live: join(root, "live"),
     build: join(root, "build"),
   };

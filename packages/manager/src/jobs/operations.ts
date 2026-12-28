@@ -79,7 +79,7 @@ export function startRollback(d: OperationDeps, who: Requester, app: string, pro
 }
 
 export function startBackup(d: OperationDeps, who: Requester, app: string): JobView {
-  requireRunning(d, app);
+  d.backups.requireData(app);
   return d.jobs.start({ ...who, type: "backup", app }, async () => {
     const b = await d.backups.create(app, who.actor);
     return { ok: true, backup: { name: b.name, createdAt: b.createdAt?.toISOString() ?? null } };

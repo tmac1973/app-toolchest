@@ -1,6 +1,6 @@
 # The web-pocketbase template
 
-Every app is created from a template: a container image plus a starter repository. The MVP ships one, `web-pocketbase` 1.1.0.
+Every app is created from a template: a container image plus a starter repository. The MVP ships one, `web-pocketbase` 1.2.0. You can also [write your own](./authoring).
 
 New apps get the newest version. An existing app keeps the one it was created with until you [upgrade it](#upgrading-an-app).
 
@@ -89,6 +89,7 @@ Pushes that arrive during an upgrade are applied when it ends. The files in the 
 
 | Version | Changes |
 | --- | --- |
+| 1.2.0 | The container's agent reports when the whole app is ready, and the live site answers `/_toolchest/health`. Your app's own pages can't use that path. |
 | 1.1.0 | The container's agent can cancel jobs and build a release without putting it live. It accepts at most 20 waiting jobs. A restore only counts as done once PocketBase has restarted on the restored data, so a damaged backup is reported as a failure. |
 | 1.0.0 | First release. |
 

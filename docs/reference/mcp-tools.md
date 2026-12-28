@@ -2,21 +2,21 @@
 
 # MCP tools
 
-App Toolchest's MCP server has 23 tools. A connection sees all of them, but tools that take an `app` only work for apps the connection was granted, and `apps_create` needs the **Create apps** grant. `app_exec` is missing if the owner has switched shell access off (`allowExec = false`).
+App Toolchest's MCP server has 23 tools. A connection sees all of them, with two exceptions: the `pb_*` tools appear only if it was granted an app that uses PocketBase or may create apps, and `app_exec` is missing if the owner has switched shell access off (`allowExec = false`). Tools that take an `app` only work for apps the connection was granted, and `apps_create` needs the **Create apps** grant.
 
 ## Server instructions
 
 Clients receive these instructions when they connect:
 
 ```text
-App Toolchest hosts web apps (Vite + TypeScript + PocketBase) in containers. You write code in a local git clone; App Toolchest builds, runs and serves it.
+App Toolchest hosts web apps in containers. Each app is made from a template, which sets its stack: a frontend and, in some templates, a backend with data. You write code in a local git clone; App Toolchest builds, runs and serves it.
 
 Workflow:
 1. apps_list to see apps you can use, or apps_create to make a new one (templates_list shows the choices).
-2. app_connect to get a clone command; clone, then read AGENTS.md in the clone (also available as a resource).
+2. app_connect to get a clone command; clone, then read AGENTS.md in the clone (also available as a resource). It explains the app's stack and rules.
 3. Edit locally, commit, and `git push toolchest main`. Each push updates the app's preview URL.
 4. After every push, call app_sync_status until state is "synced" (or read the failure and fix it). app_logs has details.
-5. See the result with preview_screenshot (or preview_console for errors only). Check the schema with pb_collections and data with pb_records.
+5. See the result with preview_screenshot (or preview_console for errors only). In an app with PocketBase, check the schema with pb_collections and data with pb_records.
 6. When it works, app_promote publishes main to the live URL. app_rollback undoes a bad promote.
 
 apps_create and app_promote return a job_id at once. Call job_status with it until status is succeeded, failed or cancelled; each call waits up to wait_sec for the job to end. Other tools return a job_id only when they take longer than 40 seconds. job_cancel stops a create or a promote you started.
@@ -43,7 +43,7 @@ Get a git URL and token for an app's repository, plus the exact command to clone
 
 **App status**
 
-Status of one app: container and process states, the commit on preview, the commit on live, and the last promotion.
+Status of one app: its template and backend, container and process states, the commit on preview, the commit on live, and the last promotion.
 
 Hints: read-only.
 
@@ -55,7 +55,7 @@ Hints: read-only.
 
 **Create app**
 
-Create a new web app from a template (default web-pocketbase: Vite + TypeScript + PocketBase). Returns a job_id at once; setting the app up takes up to a few minutes. Call job_status until the job has succeeded, then app_connect to clone the app. If it fails, the app is removed again and the name is free.
+Create a new web app from a template. web-pocketbase: Vite + TypeScript frontend, and PocketBase for accounts, database, files and realtime. Returns a job_id at once; setting the app up takes up to a few minutes. Call job_status until the job has succeeded, then app_connect to clone the app. If it fails, the app is removed again and the name is free.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -76,7 +76,7 @@ No arguments.
 
 **List templates**
 
-The templates apps_create can use, with what each contains.
+The templates apps_create can use, with the stack of each and its backend: what stores the app's data, or none.
 
 Hints: read-only.
 
@@ -220,7 +220,7 @@ Hints: read-only.
 
 **Back up data**
 
-Take a manual backup of the app's PocketBase data (database and uploaded files). app_promote already backs up before each promote. Restoring is done by the owner in the App Toolchest UI. If it takes longer than 40 seconds, returns a job_id for job_status.
+Take a manual backup of the app's data (with PocketBase: database and uploaded files). Fails if the app has no data. app_promote already backs up before each promote. Restoring is done by the owner in the App Toolchest UI. If it takes longer than 40 seconds, returns a job_id for job_status.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -230,7 +230,7 @@ Take a manual backup of the app's PocketBase data (database and uploaded files).
 
 **List backups**
 
-The app's PocketBase data backups, newest first, with size and why each was taken (promote or manual).
+Backups of the app's data, newest first, with size and why each was taken (promote or manual).
 
 Hints: read-only.
 
@@ -242,14 +242,14 @@ Hints: read-only.
 
 **App logs**
 
-Recent log lines from the app's container, oldest first, as `[time source] text` (`source!` marks stderr). Use after app_sync_status reports a failure, or when the preview misbehaves. Sources: vite (dev server and build errors), pocketbase (API and migration errors), caddy, job (sync/build/backup output), agent.
+Recent log lines from the app's container, oldest first, as `[time source] text` (`source!` marks stderr). Use after app_sync_status reports a failure, or when the preview misbehaves. Sources: vite (dev server and build errors), caddy, job (sync/build/backup output), agent, and the backend's process if the app has one, e.g. pocketbase (API and migration errors). app_status lists the processes.
 
 Hints: read-only.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `app` | string | yes |  | App name, as returned by apps_list or apps_create. |
-| `source` | `"pocketbase"` \| `"vite"` \| `"caddy"` \| `"job"` \| `"agent"` \| `"all"` |  | `"all"` |  |
+| `source` | string |  | `"all"` | all, job, agent, or a process name. |
 | `tail` | integer |  | `200` | How many of the newest lines to return. |
 | `since` | string |  |  | Only lines after this ISO 8601 time. |
 
@@ -257,7 +257,7 @@ Hints: read-only.
 
 **Promote to live**
 
-Publish a commit to the app's live URL: back up PocketBase data, run `npm ci && npm run build` for that commit in a separate directory, then switch live to it. Returns a job_id at once: call job_status with it until the job has finished. If the backup or build fails, live keeps serving the old version and job_status returns the build log.
+Publish a commit to the app's live URL: back up its data if it has any, run `npm ci && npm run build` for that commit in a separate directory, then switch live to it. Returns a job_id at once: call job_status with it until the job has finished. If the backup or build fails, live keeps serving the old version and job_status returns the build log.
 
 Hints: destructive.
 
@@ -283,18 +283,18 @@ Hints: read-only.
 
 **Restart app processes**
 
-Restart processes inside the app's container: vite (preview dev server), pocketbase, caddy, or all. Use when a process is stuck or crashed. PocketBase also applies pending migrations when it restarts. Returns their states once they are up (or crashed), or a job_id for job_status if that takes longer than 40 seconds.
+Restart processes inside the app's container: vite (preview dev server), caddy, the backend's process if the app has one (e.g. pocketbase), or all. Use when a process is stuck or crashed. PocketBase also applies pending migrations when it restarts. Returns their states once they are up (or crashed), or a job_id for job_status if that takes longer than 40 seconds.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `app` | string | yes |  | App name, as returned by apps_list or apps_create. |
-| `process` | `"pocketbase"` \| `"vite"` \| `"caddy"` \| `"all"` |  | `"all"` |  |
+| `process` | string |  | `"all"` | all, or a process name as app_status lists them. |
 
 ### `app_rollback`
 
 **Roll back live**
 
-Switch the live site back to an earlier promoted build (default: the newest one that is not live now). Code only: PocketBase data and migrations are not rolled back. Get ids from app_promotions. If another job of this app is still running, returns a job_id for job_status.
+Switch the live site back to an earlier promoted build (default: the newest one that is not live now). Code only: data and migrations are not rolled back. Get ids from app_promotions. If another job of this app is still running, returns a job_id for job_status.
 
 Hints: destructive.
 
@@ -307,7 +307,7 @@ Hints: destructive.
 
 **Push and sync status**
 
-Call after every `git push toolchest main`. Shows whether the pushed commit reached the preview: the commit at the head of main, the commit checked out for the preview, the commit the container last synced, and the current and last job with exit code and log tail (npm ci and PocketBase migration errors show here). `state` is synced, syncing or failed.
+Call after every `git push toolchest main`. Shows whether the pushed commit reached the preview: the commit at the head of main, the commit checked out for the preview, the commit the container last synced, and the current and last job with exit code and log tail (npm ci and migration errors show here). `state` is synced, syncing or failed.
 
 Hints: read-only.
 

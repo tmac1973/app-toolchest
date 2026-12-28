@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../config.js";
 import { createRuntime, MANAGED_LABEL, type LogLine } from "./index.js";
@@ -124,7 +125,12 @@ describe("PodmanRuntime containers", () => {
         if (line.text === "late line") ac.abort();
       }
     })();
-    await runtime.exec(name, ["sh", "-c", "echo 'late line' > /proc/1/fd/1"]);
+    // `tail: 0` skips what was written before Podman started to follow, and
+    // nothing tells when it does. So write until a line arrives.
+    while (!ac.signal.aborted) {
+      await runtime.exec(name, ["sh", "-c", "echo 'late line' > /proc/1/fd/1"]);
+      await sleep(200);
+    }
     await reader;
     expect(seen).toContain("late line");
   });

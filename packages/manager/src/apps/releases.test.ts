@@ -6,13 +6,14 @@ import type { agentApi } from "@toolchest/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { apps, auditLog, backups as backupsTable, promotions } from "../db/schema.js";
 import { gitEnv } from "../git/git.js";
-import { makeDeps, type TestDeps } from "../testing/stack.test-helper.js";
+import { makeDeps, templatesWithPlain, type TestDeps } from "../testing/stack.test-helper.js";
 import { startPromote } from "../jobs/operations.js";
 import type { JobContext } from "../jobs/types.js";
 import { AgentError } from "./agent-client.js";
 import { BackupService } from "./backups.js";
 import { appPaths } from "./paths.js";
 import { ReleaseService, type ReleaseAgent } from "./releases.js";
+import { AppService } from "./service.js";
 
 const APP = "rel";
 
@@ -226,6 +227,15 @@ describe("promote", () => {
     expect(result).toMatchObject({ ok: false, failedAt: "backup", promotion: { status: "failed" } });
     expect(agent.calls).toEqual(["backup:promote"]);
     expect(liveCommit()).toBeNull();
+  });
+
+  it("an app without a backend is built without a backup", async () => {
+    deps.templates = templatesWithPlain(join(root, "templates"));
+    const plainApps = new AppService(deps);
+    deps.db.update(apps).set({ template: "plain" }).run();
+    const plain = new ReleaseService({ db: deps.db, dataDir: deps.config.dataDir, repos: deps.repos, apps: plainApps, agentFor: () => agent });
+    expect(await plain.promote(APP, "test")).toMatchObject({ ok: true, promotion: { status: "live", backupName: null } });
+    expect(agent.calls.map((c) => c.split(":")[0])).toEqual(["build", "activate"]);
   });
 
   it("a failed build keeps the previous live commit and stores the log", async () => {

@@ -1,6 +1,8 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -9,11 +11,12 @@ import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { seal } from "../crypto.js";
 import { apps as appsTable } from "../db/schema.js";
-import { freePort, insertAppRow, issueTestToken, makeDeps, startManager, type TestDeps } from "../testing/stack.test-helper.js";
+import { freePort, insertAppRow, issueTestToken, makeDeps, startManager, templatesWithPlain, type TestDeps } from "../testing/stack.test-helper.js";
 import { MIGRATION_EXAMPLES } from "./tools/pocketbase.js";
 
 const AGENT_TOKEN = "agent-test-token";
 
+let root: string;
 let deps: TestDeps;
 let server: Server;
 let agentServer: Server;
@@ -122,7 +125,8 @@ async function connect(accessToken: string): Promise<Client> {
 
 beforeAll(async () => {
   const port = await freePort();
-  deps = makeDeps({ TC_LISTEN: `127.0.0.1:${port}`, TC_PUBLIC_URL: `http://127.0.0.1:${port}` });
+  root = mkdtempSync(join(tmpdir(), "tc-mcp-"));
+  deps = makeDeps({ TC_LISTEN: `127.0.0.1:${port}`, TC_PUBLIC_URL: `http://127.0.0.1:${port}` }, templatesWithPlain(join(root, "templates")));
   ({ server } = await startManager(deps));
   base = `http://127.0.0.1:${port}`;
   const agentPort = await startFakeAgent();
@@ -134,6 +138,7 @@ beforeAll(async () => {
     .run();
   insertAppRow(deps, "beta", "running");
   insertAppRow(deps, "gamma", "stopped");
+  insertAppRow(deps, "simple", "running", "plain");
   const { accessToken } = await issueTestToken(deps, { apps: ["alpha", "gamma"] });
   client = await connect(accessToken);
 });
@@ -148,6 +153,7 @@ afterAll(async () => {
   await client.close();
   server.close();
   agentServer.close();
+  rmSync(root, { recursive: true, force: true });
 });
 
 status = { processes: procs(), currentJob: null, lastJob: null, syncCommit: null, liveCommit: null, features: [] };
@@ -199,7 +205,7 @@ describe("MCP runtime tools", () => {
   });
 
   it("pb_migration_example needs no app grant", async () => {
-    const { accessToken } = await issueTestToken(deps, {});
+    const { accessToken } = await issueTestToken(deps, { createApps: true });
     const bare = await connect(accessToken);
     const res = await call("pb_migration_example", { kind: "add_field" }, bare);
     expect(res.isError).toBe(false);
@@ -217,7 +223,7 @@ describe("MCP runtime tools", () => {
   it("app_logs passes the query and formats lines", async () => {
     const res = await call("app_logs", { app: "alpha", source: "vite", tail: 50, since: "2026-01-01T00:00:00Z" });
     expect(res.isError).toBe(false);
-    expect(seen[0]?.route).toBe(`GET /logs?source=vite&tail=50&since=${Date.UTC(2026, 0, 1)}`);
+    expect(seen.map((r) => r.route)).toContain(`GET /logs?source=vite&tail=50&since=${Date.UTC(2026, 0, 1)}`);
     expect(res.text).toBe(
       "[2026-01-01T00:00:00.000Z vite] ready in 300 ms\n[2026-01-01T00:00:01.000Z pocketbase!] migration failed",
     );
@@ -289,6 +295,60 @@ describe("MCP runtime tools", () => {
 
   it("pb_migrations returns applied and pending", async () => {
     expect((await call("pb_migrations", { app: "alpha" })).json).toEqual({ applied: ["1_a.js"], pending: ["2_b.js"] });
+  });
+
+  it("app_logs and app_restart take the names the app's agent reports", async () => {
+    const unknown = await call("app_logs", { app: "alpha", source: "nginx" });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.text).toContain("App 'alpha' has no process 'nginx'. It has: pocketbase, vite, caddy.");
+    expect((await call("app_restart", { app: "alpha", process: "job" })).isError).toBe(true);
+
+    // Where preview and live have one each, pocketbase means both.
+    status = { ...status, processes: ["pocketbase-preview", "pocketbase-live", "vite"].map((name) => ({ ...procs()[0]!, name })) };
+    seen.length = 0;
+    const logs = await call("app_logs", { app: "alpha", source: "pocketbase", tail: 3 });
+    expect(seen.filter((r) => r.route.startsWith("GET /logs")).map((r) => r.route)).toEqual([
+      "GET /logs?source=pocketbase-preview&tail=3",
+      "GET /logs?source=pocketbase-live&tail=3",
+    ]);
+    // Both answered with the same two lines: merged by time, and only the newest three kept.
+    expect(logs.text.split("\n").map((l) => l.includes("ready in"))).toEqual([true, false, false]);
+    const restart = await call("app_restart", { app: "alpha", process: "pocketbase" });
+    expect(seen.filter((r) => r.route === "POST /restart").map((r) => r.body)).toEqual([
+      { process: "pocketbase-preview" },
+      { process: "pocketbase-live" },
+    ]);
+    expect(restart.isError).toBe(false);
+  });
+
+  it("offers no pb_* tools to a connection that has no use for them", async () => {
+    const tools = async (scope: Parameters<typeof issueTestToken>[1]) => {
+      const c = await connect((await issueTestToken(deps, scope)).accessToken);
+      const names = (await c.listTools()).tools.map((t) => t.name).filter((n) => n.startsWith("pb_"));
+      const hint = c.getInstructions()!.includes("pb_collections");
+      await c.close();
+      expect(hint).toBe(names.length > 0);
+      return names.length;
+    };
+    expect(await tools({ apps: ["simple"] })).toBe(0);
+    expect(await tools({ apps: ["simple", "alpha"] })).toBe(4);
+    expect(await tools({ createApps: true })).toBe(4);
+  });
+
+  it("an app without a backend: pb_* and app_backup say so, app_status and templates_list show it", async () => {
+    const c = await connect((await issueTestToken(deps, { apps: ["simple", "alpha"] })).accessToken);
+    const records = await call("pb_records", { app: "simple", collection: "notes" }, c);
+    expect(records.isError).toBe(true);
+    expect(records.text).toContain("App 'simple' does not use PocketBase (template plain, backend none)");
+    const backup = await call("app_backup", { app: "simple" }, c);
+    expect(backup.isError).toBe(true);
+    expect(backup.text).toContain("This app has no data to back up.");
+    expect((await call("app_backups", { app: "simple" }, c)).json).toEqual({ app: "simple", backups: [] });
+    expect((await call("app_status", { app: "simple" }, c)).json).toMatchObject({ template: "plain", backend: "none" });
+    expect((await call("app_status", { app: "alpha" }, c)).json).toMatchObject({ backend: "pocketbase" });
+    const { templates } = (await call("templates_list", {}, c)).json as { templates: { id: string; backend: string }[] };
+    expect(Object.fromEntries(templates.map((t) => [t.id, t.backend]))).toMatchObject({ "web-pocketbase": "pocketbase", plain: "none" });
+    await c.close();
   });
 
   it("app_exec cuts long output to its tail and reports timeouts", async () => {

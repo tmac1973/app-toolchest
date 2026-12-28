@@ -42,7 +42,10 @@ export default defineConfig({
       },
       {
         text: "Templates",
-        items: [{ text: "web-pocketbase", link: "/templates/web-pocketbase" }],
+        items: [
+          { text: "web-pocketbase", link: "/templates/web-pocketbase" },
+          { text: "Writing a template", link: "/templates/authoring" },
+        ],
       },
       {
         text: "Reference",
