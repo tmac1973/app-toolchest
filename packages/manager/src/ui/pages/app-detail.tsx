@@ -463,6 +463,7 @@ export function AppDetailPage({
   error,
   git,
   live,
+  shell,
   jobs = [],
   focus,
 }: {
@@ -471,6 +472,8 @@ export function AppDetailPage({
   error?: string | undefined;
   git?: GitSection | undefined;
   live?: LiveSection | undefined;
+  /** Whether the owner allows shell access (`allowExec`). */
+  shell: boolean;
   jobs?: JobView[] | undefined;
   /** The job started from this page. */
   focus?: string | undefined;
@@ -520,7 +523,7 @@ export function AppDetailPage({
               <ActionButton app={app} action="stop" label="Stop" csrf={csrf} />
             )}
             <ActionButton app={app} action="restart" label="Restart" csrf={csrf} />
-            {app.status === "running" && (
+            {shell && app.status === "running" && (
               <a class="button" href={`/apps/${app.name}/terminal`} target="_blank" rel="noopener">
                 Open terminal
               </a>

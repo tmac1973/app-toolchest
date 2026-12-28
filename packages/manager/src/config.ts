@@ -20,16 +20,35 @@ const portRange = z
     return { start, end };
   });
 
+/** On/off. Environment values are strings, and "false" would be truthy, so every spelling is listed. */
+const flag = z
+  .union([z.boolean(), z.enum(["true", "false", "1", "0"])], { error: "expected true or false (or 1 or 0)" })
+  .transform((v) => v === true || v === "true" || v === "1");
+
+/** Whoever reaches Caddy's admin API controls its routes, and it has no login. */
+const loopbackUrl = z.url().transform((u, ctx) => {
+  const host = new URL(u).hostname;
+  if (host !== "localhost" && host !== "[::1]" && !/^127(\.\d{1,3}){3}$/.test(host)) {
+    ctx.addIssue({
+      code: "custom",
+      message: `must be on this machine (localhost, 127.0.0.1 or [::1]), not "${host}": Caddy's admin API has no login and is plain HTTP, so anyone who can reach it over a network could redirect every site`,
+    });
+    return z.NEVER;
+  }
+  return u.replace(/\/+$/, "");
+});
+
 const configSchema = z.object({
   dataDir: z.string().min(1),
   listen: hostPort,
   publicUrl: z.url().transform((u) => u.replace(/\/+$/, "")),
   appDomain: z.string().min(1),
-  caddyAdmin: z.url().transform((u) => u.replace(/\/+$/, "")),
+  caddyAdmin: loopbackUrl,
   caddyPort: z.coerce.number().int().min(1).max(65535),
   portRange,
   lanHost: z.string().min(1).optional(),
   podmanSocket: z.string().min(1),
+  allowExec: flag,
 });
 
 export type Config = z.infer<typeof configSchema>;
@@ -45,6 +64,7 @@ export const ENV_KEYS = {
   portRange: "TC_PORT_RANGE",
   lanHost: "TC_LAN_HOST",
   podmanSocket: "TC_PODMAN_SOCKET",
+  allowExec: "TC_ALLOW_EXEC",
 } as const satisfies Record<keyof Config, string>;
 
 export interface LoadConfigOptions {
@@ -91,6 +111,7 @@ export function loadConfig(opts: LoadConfigOptions = {}): Config {
     caddyPort: 8080,
     portRange: "41000-41999",
     podmanSocket: join(runtimeDir, "podman", "podman.sock"),
+    allowExec: true,
   };
 
   const configFile =

@@ -26,6 +26,7 @@ describe("loadConfig", () => {
       caddyPort: 8080,
       portRange: { start: 41000, end: 41999 },
       podmanSocket: "/run/user/1000/podman/podman.sock",
+      allowExec: true,
     });
     expect(c.lanHost).toBeUndefined();
   });
@@ -53,6 +54,28 @@ describe("loadConfig", () => {
   it("rejects unknown keys in the file", () => {
     const configFile = tomlFile('dataDri = "/x"\n');
     expect(() => loadConfig({ env: {}, home, configFile })).toThrow(/Unknown key\(s\).*dataDri/);
+  });
+
+  it("reads allowExec from the file and every spelling in the environment", () => {
+    const load = (env: Record<string, string>, configFile = missingFile) => loadConfig({ env, home, configFile }).allowExec;
+    expect(load({})).toBe(true);
+    for (const v of ["false", "0"]) expect(load({ TC_ALLOW_EXEC: v }), v).toBe(false);
+    for (const v of ["true", "1"]) expect(load({ TC_ALLOW_EXEC: v }), v).toBe(true);
+    const off = tomlFile("allowExec = false\n");
+    expect(load({}, off)).toBe(false);
+    expect(load({ TC_ALLOW_EXEC: "1" }, off)).toBe(true);
+    // A typo must not quietly leave the shell on.
+    for (const v of ["no", "off", "False"]) expect(() => load({ TC_ALLOW_EXEC: v }), v).toThrow(/allowExec: expected true or false/);
+  });
+
+  it("only accepts a Caddy admin API on this machine", () => {
+    const load = (url: string) => loadConfig({ env: { TC_CADDY_ADMIN: url }, home, configFile: missingFile }).caddyAdmin;
+    for (const ok of ["http://localhost:2019", "http://127.0.0.1:2020", "http://127.8.9.1:2019", "http://[::1]:2019"]) {
+      expect(load(`${ok}/`)).toBe(ok);
+    }
+    for (const bad of ["http://192.168.1.20:2019", "http://0.0.0.0:2019", "http://127.0.0.1.evil.example:2019", "http://localhost.evil.example", "http://[::2]:2019", "http://127.0.0.1@10.0.0.1:2019"]) {
+      expect(() => load(bad), bad).toThrow(/caddyAdmin: must be on this machine.*no login/);
+    }
   });
 
   it("splits the listen address", () => {

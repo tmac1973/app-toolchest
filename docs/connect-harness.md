@@ -54,7 +54,7 @@ The server's instructions describe the loop, and each app's repository has an `A
 
 Creating and promoting take longer than many clients allow a tool call to run, so `apps_create` and `app_promote` return a `job_id` at once and the agent polls `job_status`. The other tools answer within about 45 seconds; if the work takes longer, they hand back a `job_id` too. A job keeps running when the client disconnects, and its outcome can be read for 30 days. `job_cancel` stops a create or a promote, but only one the same connection started. Stopping takes a moment, during which `job_status` shows `cancel_requested`; a cancelled promote is listed as `cancelled`, not `failed`. You can cancel any of them on the app's page.
 
-`app_exec` exists as an escape hatch for the rare thing no typed tool covers. Every call is recorded in the audit log, with the command.
+`app_exec` exists as an escape hatch for the rare thing no typed tool covers. Every call is recorded in the audit log, with the command. You can [switch it off](./trust-model#switching-off-shell-access), and the trust model explains what a connected agent can do either way.
 
 ## Checking what an agent did
 

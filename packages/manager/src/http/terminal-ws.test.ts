@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import type { agentApi } from "@toolchest/shared";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import type { AgentClient } from "../apps/agent-client.js";
 import type { Terminal } from "../apps/terminal.js";
@@ -133,6 +133,28 @@ describe("terminal WebSocket", () => {
     term.stream.end();
     term.stream.destroy();
     expect(await closed).toBe("shell exited");
+  });
+});
+
+describe("with shell access switched off", () => {
+  beforeEach(() => void (deps.config.allowExec = false));
+  afterEach(() => void (deps.config.allowExec = true));
+
+  it("refuses the WebSocket and the page, and hides the link", async () => {
+    const open = vi.spyOn(deps.apps, "openTerminal");
+    expect(await connect("/apps/shop/terminal/ws", { cookie, origin: ORIGIN })).toBe(403);
+    expect(open).not.toHaveBeenCalled();
+    expect((await fetch(`http://${base}/apps/shop/terminal`, { headers: { cookie } })).status).toBe(403);
+    const html = await (await fetch(`http://${base}/apps/shop`, { headers: { cookie } })).text();
+    expect(html).toContain("/apps/shop/logs/stream");
+    expect(html).not.toContain("/apps/shop/terminal");
+  });
+
+  it("refuses in the service too, before it touches the container", async () => {
+    const exec = vi.spyOn(deps.runtime, "exec");
+    await expect(deps.apps.exec("shop", "true", { timeoutSec: 1 })).rejects.toMatchObject({ status: 403 });
+    await expect(deps.apps.openTerminal("shop")).rejects.toMatchObject({ status: 403 });
+    expect(exec).not.toHaveBeenCalled();
   });
 });
 

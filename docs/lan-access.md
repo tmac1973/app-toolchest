@@ -2,7 +2,7 @@
 
 By default App Toolchest is reachable only from the machine it runs on: Caddy listens on `127.0.0.1`. LAN mode makes the manager UI and every app's preview and live URLs reachable from other devices on your network, which is handy for trying an app on your phone.
 
-LAN mode is plain HTTP. It is meant for a home or office network you trust, and it has not been tested on the public internet. Don't forward the port through your router.
+LAN mode is plain HTTP. It is meant for a home or office network you trust, and it has not been tested on the public internet. Don't forward the port through your router. The [trust model](./trust-model#on-the-network) explains what others on the network can see.
 
 ## How names work
 

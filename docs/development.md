@@ -61,6 +61,7 @@ The docs live in `docs/` and are published at <https://tmac1973.github.io/app-to
 | a template (stack, versions, rules, push or promote behaviour) | `docs/templates/<template>.md` and the template's `AGENTS.md` |
 | OAuth, grants or how clients connect | `docs/connect-harness.md` |
 | networking, Caddy or LAN behaviour | `docs/lan-access.md`, `docs/configuration.md` |
+| what a client, a container or the network can reach, or how secrets are stored | `docs/trust-model.md` |
 | a new component or a change in how parts talk to each other | `docs/architecture.md` |
 
 Some of this is enforced by tests, so CI fails when the docs fall behind:

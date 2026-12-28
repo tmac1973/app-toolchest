@@ -13,6 +13,10 @@ import { registerPocketBaseTools } from "./tools/pocketbase.js";
 import { registerPreviewTools } from "./tools/preview.js";
 import { registerRuntimeTools } from "./tools/runtime.js";
 
+const EXEC_HINT = `app_exec runs shell commands in the container; use it only when no other tool fits.
+
+`;
+
 export const SERVER_INSTRUCTIONS = `App Toolchest hosts web apps (Vite + TypeScript + PocketBase) in containers. You write code in a local git clone; App Toolchest builds, runs and serves it.
 
 Workflow:
@@ -25,22 +29,23 @@ Workflow:
 
 apps_create and app_promote return a job_id at once. Call job_status with it until status is succeeded, failed or cancelled; each call waits up to wait_sec for the job to end. Other tools return a job_id only when they take longer than 40 seconds. job_cancel stops a create or a promote you started.
 
-app_exec runs shell commands in the container; use it only when no other tool fits.
+${EXEC_HINT}Tools that take an "app" only work for apps this connection was granted.`;
 
-Tools that take an "app" only work for apps this connection was granted.`;
+/** Without the sentence about app_exec when the owner has switched it off. */
+const instructions = (allowExec: boolean) => (allowExec ? SERVER_INSTRUCTIONS : SERVER_INSTRUCTIONS.replace(EXEC_HINT, ""));
 
 /** A fresh MCP server for one request (stateless), with tools bound to the caller's grants. */
 export function buildMcpServer(ctx: McpContext): McpServer {
   const server = new McpServer(
     { name: "app-toolchest", title: "App Toolchest", version: VERSION },
-    { instructions: SERVER_INSTRUCTIONS, capabilities: { tools: {}, resources: {} } },
+    { instructions: instructions(ctx.deps.config.allowExec), capabilities: { tools: {}, resources: {} } },
   );
   registerAppTools(server, ctx);
   registerRuntimeTools(server, ctx);
   registerJobTools(server, ctx);
   registerPocketBaseTools(server, ctx);
   registerPreviewTools(server, ctx);
-  registerExecTools(server, ctx);
+  if (ctx.deps.config.allowExec) registerExecTools(server, ctx);
   registerResources(server, ctx);
   return server;
 }
