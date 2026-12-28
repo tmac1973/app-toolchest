@@ -1,4 +1,5 @@
 import {
+  isFinished,
   BackupsResponse,
   Job,
   JobAccepted,
@@ -52,12 +53,15 @@ export class AgentClient {
     return (await this.call("POST", "/sync", JobAccepted, { commit })).jobId;
   }
 
-  async build(commit: string, keep?: number): Promise<string> {
-    return (await this.call("POST", "/build", JobAccepted, { commit, ...(keep ? { keep } : {}) })).jobId;
+  /** `activate: false` needs the agent feature `build-only`; an older agent ignores it and goes live. */
+  async build(commit: string, keep?: number, activate = true): Promise<string> {
+    const body = { commit, ...(keep ? { keep } : {}), ...(activate ? {} : { activate }) };
+    return (await this.call("POST", "/build", JobAccepted, body)).jobId;
   }
 
-  async activate(commit: string): Promise<string> {
-    return (await this.call("POST", "/activate", JobAccepted, { commit })).jobId;
+  /** `keep` needs the agent feature `build-only`. */
+  async activate(commit: string, keep?: number): Promise<string> {
+    return (await this.call("POST", "/activate", JobAccepted, { commit, ...(keep ? { keep } : {}) })).jobId;
   }
 
   /** Restarting PocketBase waits for it to be healthy, so this allows longer. */
@@ -101,12 +105,17 @@ export class AgentClient {
     return this.call("GET", `/jobs/${encodeURIComponent(id)}`, Job);
   }
 
-  /** Poll a job until it succeeds or fails. */
+  /** Ask a job to stop; it may still finish. Needs the agent feature `cancel`. */
+  cancelJob(id: string): Promise<Job> {
+    return this.call("POST", `/jobs/${encodeURIComponent(id)}/cancel`, Job);
+  }
+
+  /** Poll a job until it has ended. */
   async waitJob(id: string, timeoutMs = 600_000): Promise<Job> {
     const deadline = Date.now() + timeoutMs;
     for (let delay = 100; ; delay = Math.min(delay * 2, 1000)) {
       const job = await this.job(id);
-      if (job.status === "succeeded" || job.status === "failed") return job;
+      if (isFinished(job.status)) return job;
       if (Date.now() > deadline) throw new AgentError(408, `Job ${id} (${job.type}) did not finish in ${timeoutMs} ms`);
       await new Promise((r) => setTimeout(r, delay));
     }

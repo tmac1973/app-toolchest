@@ -1,6 +1,8 @@
 # The web-pocketbase template
 
-Every app is created from a template: a container image plus a starter repository. The MVP ships one, `web-pocketbase` 1.0.0.
+Every app is created from a template: a container image plus a starter repository. The MVP ships one, `web-pocketbase` 1.1.0.
+
+An app keeps the image of the template version it was created with. A newer version applies to new apps only.
 
 ## The stack
 
@@ -65,6 +67,13 @@ Rollback changes code only, never data. To bring data back, restore a backup fro
 - Commit `package-lock.json` together with `package.json`.
 - Keep `npm run build` passing.
 - Prefer typed tools over `app_exec`.
+
+## Template versions
+
+| Version | Changes |
+| --- | --- |
+| 1.1.0 | The container's agent can cancel jobs and build a release without putting it live. It accepts at most 20 waiting jobs. A restore only counts as done once PocketBase has restarted on the restored data, so a damaged backup is reported as a failure. |
+| 1.0.0 | First release. |
 
 ## Resources
 

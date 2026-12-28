@@ -22,7 +22,7 @@ The in-container agent can cancel a job, refuses work when its queue is full, an
 4. Pass the signal through `JobContext`. `ctx.run` uses it, and `ctx.checkpoint()` throws if it is aborted. Call `checkpoint()` in `build` before the copy into `live/` and again immediately before the symlink swap. After the swap a job can no longer be cancelled.
 5. Limit the queue to 20 pending jobs. `enqueue` throws `QueueFull`, and the server answers 429.
 6. Add `activate: boolean` (default `true`) to `BuildRequest`. With `false`, `build` leaves the finished release in `live/releases/<sha>`, does not swap and does not prune. Add `keep` to `ActivateRequest`; `activate` then prunes after the swap and returns `pruned`, exactly as `build` does today.
-7. Replace the fixed one-second sleep in `restore`. Poll until PocketBase stops answering or its pid changes, for at most 10 seconds, then call `waitForPocketBase()`.
+7. Replace the fixed one-second sleep in `restore`. PocketBase restarts in place (same pid, and health checks may never fail), so wait for the `Server started at` line it logs at every start, then call `waitForPocketBase()`. If no restart follows within the ready timeout, the job fails: PocketBase also accepts a damaged backup, and then does nothing.
 8. In `AgentClient.waitJob`, treat `cancelled` as terminal.
 9. Bump the template to 1.1.0 so that new apps get the new agent. Existing apps keep their 1.0.0 containers.
 

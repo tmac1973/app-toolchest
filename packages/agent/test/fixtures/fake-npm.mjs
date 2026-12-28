@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Fake `npm` for agent tests: `ci`, `install`, `run dev`, `run build`.
+import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
@@ -28,6 +29,13 @@ if (args[0] === "run" && args[1] === "dev") {
   if (existsSync(join(cwd, "FAIL_BUILD"))) {
     console.error("error TS2322: fake type error");
     process.exit(1);
+  }
+  if (existsSync(join(cwd, "HANG_BUILD"))) {
+    // Like `npm run build` → vite: a child that shares our output.
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "inherit" });
+    writeFileSync(join(cwd, "pids"), `${process.pid} ${child.pid}`);
+    console.log("hanging");
+    await new Promise(() => {});
   }
   mkdirSync(join(cwd, "dist"), { recursive: true });
   writeFileSync(join(cwd, "dist", "index.html"), `<h1>${basename(cwd)}</h1>`);

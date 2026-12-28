@@ -102,7 +102,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
       const current = status.currentJob;
       let state: "synced" | "syncing" | "failed";
       if (current?.type === "sync" || (head !== null && head !== view.previewCommit)) state = "syncing";
-      else if (view.previewCommit !== status.syncCommit) state = lastSync?.status === "failed" ? "failed" : "syncing";
+      else if (view.previewCommit !== status.syncCommit) state = lastSync && lastSync.status !== "succeeded" ? "failed" : "syncing";
       else state = "synced";
       return {
         app,

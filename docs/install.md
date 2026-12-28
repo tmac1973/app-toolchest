@@ -136,7 +136,7 @@ scripts/uninstall.sh            # remove the units, keep all data
 scripts/uninstall.sh --purge    # also delete app containers and the data directory
 ```
 
-Without `--purge`, running `scripts/install.sh` again picks everything up where it was. `--purge` can't be undone: it deletes every app's code, database and backups. The template image stays either way (`podman rmi localhost/toolchest/web-pocketbase:1.0.0` removes it).
+Without `--purge`, running `scripts/install.sh` again picks everything up where it was. `--purge` can't be undone: it deletes every app's code, database and backups. The template images stay either way; `podman images localhost/toolchest/web-pocketbase` lists them, one per template version, and `podman rmi` removes them.
 
 ## Troubleshooting
 

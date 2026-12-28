@@ -50,6 +50,7 @@ const readBody = (req) =>
   });
 
 let server;
+const started = () => console.log(`2026/01/01 00:00:00 Server started at http://${host}:${port}`);
 const handler = async (req, res) => {
   const url = new URL(req.url, "http://pb");
   if (url.pathname === "/api/health") return json(res, 200, { code: 200, message: "API is healthy." });
@@ -81,16 +82,18 @@ const handler = async (req, res) => {
     if (!existsSync(join(backupsDir, restore[1]))) return json(res, 400, { message: "missing backup" });
     appendFileSync(join(dir, ".fake-pb-restores"), `${restore[1]}\n`);
     json(res, 204);
+    // Like the real one: a damaged backup is accepted, but nothing is restored.
+    if (readFileSync(join(backupsDir, restore[1]), "utf8") !== "zip") return;
     // Simulate PocketBase restarting itself: go away briefly, then come back.
     setTimeout(() => {
       server.close();
       server.closeAllConnections();
-      setTimeout(() => (server = createServer(handler).listen(Number(port), host)), 300);
+      setTimeout(() => (server = createServer(handler).listen(Number(port), host, started)), 300);
     }, 50);
     return;
   }
   json(res, 404, { message: "not found" });
 };
 
-server = createServer(handler).listen(Number(port), host, () => console.log(`fake-pb: serving on ${host}:${port}`));
+server = createServer(handler).listen(Number(port), host, started);
 process.on("SIGTERM", () => process.exit(0));

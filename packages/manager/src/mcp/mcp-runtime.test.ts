@@ -140,7 +140,7 @@ beforeAll(async () => {
 
 afterEach(() => {
   seen.length = 0;
-  status = { processes: procs(), currentJob: null, lastJob: null, syncCommit: null, liveCommit: null };
+  status = { processes: procs(), currentJob: null, lastJob: null, syncCommit: null, liveCommit: null, features: [] };
   vi.restoreAllMocks();
 });
 
@@ -150,7 +150,7 @@ afterAll(async () => {
   agentServer.close();
 });
 
-status = { processes: procs(), currentJob: null, lastJob: null, syncCommit: null, liveCommit: null };
+status = { processes: procs(), currentJob: null, lastJob: null, syncCommit: null, liveCommit: null, features: [] };
 
 const APP_TOOLS = [
   "app_logs",

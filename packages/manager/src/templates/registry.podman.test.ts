@@ -2,7 +2,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Job, JobAccepted, MigrationsResponse, StatusResponse } from "@toolchest/shared/agent-api";
+import { isFinished, Job, JobAccepted, MigrationsResponse, StatusResponse } from "@toolchest/shared/agent-api";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../config.js";
 import { createRuntime } from "../runtime/index.js";
@@ -56,7 +56,7 @@ async function runJob(path: string, body: unknown): Promise<Job> {
     `job ${path}`,
     async () => {
       const job = Job.parse(await (await agent(`/jobs/${jobId}`)).json());
-      return job.status === "succeeded" || job.status === "failed" ? job : undefined;
+      return isFinished(job.status) ? job : undefined;
     },
     180_000,
   );
@@ -72,7 +72,7 @@ describe("TemplateRegistry", () => {
   it("loads web-pocketbase and rejects unknown ids", () => {
     const registry = new TemplateRegistry();
     const t = registry.get("web-pocketbase");
-    expect(t).toMatchObject({ version: "1.0.0", image: "localhost/toolchest/web-pocketbase:1.0.0" });
+    expect(t).toMatchObject({ version: "1.1.0", image: "localhost/toolchest/web-pocketbase:1.1.0" });
     expect(registry.list().map((x) => x.id)).toContain("web-pocketbase");
     expect(() => registry.get("nope")).toThrow(/Unknown template "nope"/);
   });
@@ -196,4 +196,32 @@ describe("web-pocketbase container", () => {
     // SPA fallback: unknown paths serve index.html.
     expect((await fetch(`http://127.0.0.1:${ports.live}/some/client/route`)).status).toBe(200);
   }, 200_000);
+
+  it("cancels a build in progress and leaves live as it was", async () => {
+    const sha = "2".repeat(40);
+    cpSync(join(root, "src"), join(root, "build", sha), {
+      recursive: true,
+      filter: (p) => !p.includes("node_modules"),
+    });
+    const { jobId } = JobAccepted.parse(
+      await (await agent("/build", { method: "POST", body: JSON.stringify({ commit: sha }) })).json(),
+    );
+    await waitFor(
+      "the build to start",
+      async () => (Job.parse(await (await agent(`/jobs/${jobId}`)).json()).status === "running" ? true : undefined),
+      10_000,
+    );
+    expect((await agent(`/jobs/${jobId}/cancel`, { method: "POST" })).status).toBe(200);
+    const job = await waitFor(
+      "the cancelled job",
+      async () => {
+        const j = Job.parse(await (await agent(`/jobs/${jobId}`)).json());
+        return isFinished(j.status) ? j : undefined;
+      },
+      10_000,
+    );
+    expect(job.status).toBe("cancelled");
+    const status = StatusResponse.parse(await (await agent("/status")).json());
+    expect(status).toMatchObject({ liveCommit: SHA, features: ["cancel", "build-only"] });
+  }, 60_000);
 });

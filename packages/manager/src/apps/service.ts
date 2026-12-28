@@ -227,7 +227,7 @@ export class AppService {
         ) {
           return last;
         }
-        if (last.lastJob?.type === "sync" && last.lastJob.status === "failed") {
+        if (last.lastJob?.type === "sync" && last.lastJob.status !== "succeeded") {
           throw new AppError(500, `Initial sync failed: ${last.lastJob.error ?? "unknown error"}`);
         }
       } catch (err) {
