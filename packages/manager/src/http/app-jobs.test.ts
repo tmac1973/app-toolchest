@@ -91,3 +91,13 @@ describe("upgrades on the web pages", () => {
     expect((await get("/apps/alpha/status")).headers.get("hx-refresh")).toBeNull();
   });
 });
+
+it("every full page has a doctype, and fragments for htmx have none", async () => {
+  for (const path of ["/", "/apps/alpha", "/connections", "/login"]) {
+    const res = await app.request(path, { headers: path === "/login" ? {} : { cookie: session.cookie } });
+    expect(await res.text(), path).toMatch(/^<!doctype html><html/);
+  }
+  deps.apps.setStatus("alpha", "running", null);
+  expect(await (await get("/apps/alpha/terminal")).text()).toMatch(/^<!doctype html><html/);
+  expect(await (await get("/apps/alpha/status")).text()).not.toContain("doctype");
+});
