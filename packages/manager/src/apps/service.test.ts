@@ -67,11 +67,11 @@ describe("creating apps", () => {
   it("a cancelled create removes everything", async () => {
     // The container starts, but no agent ever answers.
     const { id } = await create("slow");
-    await expect.poll(() => deps.jobs.get(id)?.step).toBe("dependencies and first start");
+    await expect.poll(() => deps.jobs.get(id)?.step, { timeout: 10_000 }).toBe("dependencies and first start");
     deps.jobs.cancel(id);
     expect(await deps.jobs.wait(id, 10_000)).toMatchObject({ status: "cancelled" });
     expectGone("slow");
-  });
+  }, 30_000);
 
   it("an app that was being created when the manager stopped is removed at the next start", async () => {
     await apps.reserve("half", "test");

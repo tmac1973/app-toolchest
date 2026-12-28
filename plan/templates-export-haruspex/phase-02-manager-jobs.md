@@ -23,7 +23,7 @@ Long operations become persistent jobs that a client starts, polls and cancels. 
    A client may read a job if it started it or holds a grant for its app. It may cancel only a job that it started; the owner can cancel any job in the web UI.
 4. `apps_create` and `app_promote` return `{job_id, status, app}` at once. `app_rollback`, `app_backup`, `app_restart` and `app_exec` start a job, wait up to 40 seconds, and return the finished result in today's shape or `{job_id, status: "running"}`. `app_exec` keeps its own 600-second command limit. Cap the total run of `preview_screenshot` and `preview_console` at 40 seconds with a clear error.
 5. `apps_create` gains `template` (default `web-pocketbase`). Add the read-only tool `templates_list`, returning for each template `id`, `title`, `description`, `version` and `supports_empty` (always `false` in this phase). Add `title` to `template.json`.
-6. Promote through agents that report `build-only`: back up, build without activating, check for cancellation, then activate with `keep`. On timeout or cancel, call `cancelJob` and wait for a terminal state. Then read the agent's live commit: if it is the promoted commit, activation finished first, so record the promotion as live; otherwise record it as `failed`.
+6. Promote through agents that report `build-only`: back up, build without activating, check for cancellation, then activate with `keep`. On timeout or cancel, call `cancelJob` and wait for a terminal state. Then read the agent's live commit: if it is the promoted commit, activation finished first, so record the promotion as live; otherwise record it as `failed`, or as `cancelled` if somebody cancelled it.
 7. Promote through older agents: keep the single build call. On timeout or cancel, delete the build directory and wait up to 60 seconds for the agent's job to end. If it is still running then, restart the container, which ends it. Then read the agent's live commit: if it is the promoted commit, record the promotion as live, because that is the truth. Otherwise record it as failed.
 8. Every throw inside `promote` ends in `fail(...)`, so no promotion stays `building`.
 9. Serialise port allocation plus the row insert in `create` with one manager-wide lock.
@@ -42,7 +42,7 @@ Long operations become persistent jobs that a client starts, polls and cancels. 
 ## Test plan
 - Unit: job access rules; wait timeout; recovery of each unfinished job type; port allocation under two simultaneous creates.
 - Unit with fake agents: timeout and cancel for both agent generations, including the older agent that finishes late.
-- Podman: an MCP client with a 60-second limit creates an app, pushes, promotes and reads the real result. A fixture build that sleeps is cancelled; live is unchanged and the promotion is `failed`.
+- Podman: an MCP client with a 60-second limit creates an app, pushes, promotes and reads the real result. A fixture build that sleeps is cancelled; live is unchanged and the promotion is `cancelled`.
 - Unit: another client with a grant for the app can read a job but not cancel it; an activation that finishes just before the cancel is recorded as live; a create that fails its health check leaves the name free; live preview actions are refused; `replace: true` revokes only the caller's own token.
 - Podman: restart a container and check that `app_sync_status` returns to `synced` with no push.
 - Podman: kill the manager during a create, restart it, and create the same name successfully.

@@ -156,7 +156,7 @@ export class ReleaseService {
       if (mayBeLive && (await this.servedCommit(app, agent)) === sha) {
         return this.recordLive(app, actor, promotionId, sha, last);
       }
-      return this.fail(app, actor, promotionId, step, (err as Error).message, last);
+      return this.fail(app, actor, promotionId, step, (err as Error).message, last, job.signal.aborted);
     } finally {
       rmSync(buildDir, { recursive: true, force: true, maxRetries: 3 });
     }
@@ -340,15 +340,16 @@ export class ReleaseService {
     failedAt: PromoteStep,
     reason: string | null,
     job: Job | null,
+    cancelled = false,
   ): PromoteResult {
     const error = reason ?? `${failedAt} failed`;
     const logTail = (job?.logTail ?? []).slice(-LOG_TAIL_LINES).join("\n");
     this.d.db
       .update(promotions)
-      .set({ status: "failed", logTail: logTail || error })
+      .set({ status: cancelled ? "cancelled" : "failed", logTail: logTail || error })
       .where(eq(promotions.id, promotionId))
       .run();
-    audit(this.d.db, actor, "app.promote_failed", app, { promotion: promotionId, failedAt, error });
+    audit(this.d.db, actor, cancelled ? "app.promote_cancelled" : "app.promote_failed", app, { promotion: promotionId, failedAt, error });
     return { ok: false, promotion: this.get(promotionId), failedAt, error };
   }
 

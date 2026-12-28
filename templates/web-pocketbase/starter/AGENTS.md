@@ -113,7 +113,7 @@ Then `{ "app": "my-app", "path": "/notes", "session": "alice" }` shows the page 
 
 - `app_promote` backs up PocketBase data, runs `npm run build` on the commit, and switches the live site to it. It returns a `job_id` at once.
 - `job_status` with that `job_id` waits for the job and returns its result. Call it again until `status` is `succeeded`, `failed` or `cancelled`. If the build failed, `log_tail` shows why and live keeps the old version.
-- `job_cancel` stops a promote you started. Live does not change, unless it has already switched.
+- `job_cancel` stops a promote you started. Live does not change, unless it has already switched. The job shows `cancel_requested` until it has stopped.
 - `app_promotions` lists past promotions with their ids and status.
 - `app_rollback` switches live back to the previous promoted build (or `promotion_id`). It does not change data.
 - `app_backup` takes a manual data backup and `app_backups` lists them. Restores are done by the owner in the App Toolchest UI.

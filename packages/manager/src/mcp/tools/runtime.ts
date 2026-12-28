@@ -177,7 +177,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Promotion history",
       description:
-        "Past promotions of the app, newest first: id, commit, status (live, superseded, failed, expired, building) and the backup taken before each. Failed ones include the build log tail.",
+        "Past promotions of the app, newest first: id, commit, status (live, superseded, failed, cancelled, expired, building) and the backup taken before each. Failed ones include the build log tail.",
       input: { app: appArg, limit: z.number().int().min(1).max(100).default(10) },
       annotations: { readOnlyHint: true },
     },

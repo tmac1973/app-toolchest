@@ -88,7 +88,7 @@ No arguments.
 
 **Cancel a job**
 
-Stop a job this connection started. A waiting job ends at once. A running create is stopped and the app removed; a running promote is stopped and live stays as it was, unless live has already switched. Other running jobs finish by themselves. Call job_status for the outcome.
+Stop a job this connection started. A waiting job ends at once. A running create is stopped and the app removed; a running promote is stopped and live stays as it was, unless live has already switched. Other running jobs finish by themselves. Stopping takes a moment: until then the job is still running, with cancel_requested true. Call job_status for the outcome.
 
 Hints: destructive.
 
@@ -270,7 +270,7 @@ Hints: destructive.
 
 **Promotion history**
 
-Past promotions of the app, newest first: id, commit, status (live, superseded, failed, expired, building) and the backup taken before each. Failed ones include the build log tail.
+Past promotions of the app, newest first: id, commit, status (live, superseded, failed, cancelled, expired, building) and the backup taken before each. Failed ones include the build log tail.
 
 Hints: read-only.
 

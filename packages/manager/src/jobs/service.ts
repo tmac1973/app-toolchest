@@ -17,7 +17,11 @@ const EXCLUSIVE: ReadonlySet<JobType> = new Set(["promote", "rollback", "backup"
 /** These can be stopped while they run; the others only while they wait. */
 const STOPPABLE: ReadonlySet<JobType> = new Set(["create", "promote"]);
 
-export type JobView = typeof jobs.$inferSelect;
+type JobRow = typeof jobs.$inferSelect;
+export type JobView = JobRow & {
+  /** Somebody asked it to stop and it has not ended yet. */
+  cancelRequested: boolean;
+};
 export type JobBody = (ctx: JobContext) => Promise<Record<string, unknown>>;
 
 export interface JobRequest {
@@ -80,7 +84,7 @@ export class JobService {
   }
 
   get(id: string): JobView | null {
-    return this.d.db.select().from(jobs).where(eq(jobs.id, id)).get() ?? null;
+    return this.view(this.d.db.select().from(jobs).where(eq(jobs.id, id)).get());
   }
 
   /** The job once it has ended, or as it is after `ms`. Never throws for a failed job. */
@@ -115,18 +119,19 @@ export class JobService {
       .from(jobs)
       .where(and(eq(jobs.appName, app), inArray(jobs.status, ["queued", "running"])))
       .orderBy(jobs.createdAt, sql`rowid`)
-      .all();
+      .all()
+      .map((row) => this.view(row)!);
   }
 
   latest(app: string, type: JobType): JobView | null {
-    return (
+    return this.view(
       this.d.db
         .select()
         .from(jobs)
         .where(and(eq(jobs.appName, app), eq(jobs.type, type)))
         .orderBy(desc(jobs.createdAt), sql`rowid desc`)
         .limit(1)
-        .get() ?? null
+        .get(),
     );
   }
 
@@ -138,6 +143,11 @@ export class JobService {
       .where(inArray(jobs.status, ["queued", "running"]))
       .run();
     this.d.db.delete(jobs).where(lt(jobs.finishedAt, new Date(now - KEEP_FINISHED_MS))).run();
+  }
+
+  private view(row: JobRow | undefined): JobView | null {
+    if (!row) return null;
+    return { ...row, cancelRequested: isActive(row.status) && !!this.live.get(row.id)?.abort.signal.aborted };
   }
 
   private async run(id: string, entry: Live, body: JobBody): Promise<void> {

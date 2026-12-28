@@ -309,7 +309,7 @@ describe("stopping a promote", () => {
   it("cancel during the build stops the agent's job and leaves live alone", async () => {
     agent.hang.add("build");
     const r = await releases.promote(APP, "test", "main", cancelAt("build"));
-    expect(r).toMatchObject({ ok: false, failedAt: "build", error: "Cancelled.", promotion: { status: "failed" } });
+    expect(r).toMatchObject({ ok: false, failedAt: "build", error: "Cancelled.", promotion: { status: "cancelled" } });
     expect(agent.calls.at(-1)).toBe("cancel");
     expect(liveCommit()).toBeNull();
     expect(existsSync(join(appPaths(deps.config.dataDir, APP).build, commits[0]!))).toBe(false);
@@ -329,7 +329,7 @@ describe("stopping a promote", () => {
   it("a build that takes too long is stopped", async () => {
     agent.hang.add("build");
     const r = await releases.promote(APP, "test");
-    expect(r).toMatchObject({ ok: false, failedAt: "build" });
+    expect(r).toMatchObject({ ok: false, failedAt: "build", promotion: { status: "failed" } });
     expect(r.error).toMatch(/did not finish within/);
     noneBuilding();
   });
@@ -345,7 +345,7 @@ describe("stopping a promote", () => {
       return Promise.resolve();
     };
     const r = await releases.promote(APP, "test", "main", cancelAt("build"));
-    expect(r).toMatchObject({ ok: false, promotion: { status: "failed" } });
+    expect(r).toMatchObject({ ok: false, promotion: { status: "cancelled" } });
     expect(bounced).toBe(1);
     expect(agent.calls).not.toContain("cancel");
   });
