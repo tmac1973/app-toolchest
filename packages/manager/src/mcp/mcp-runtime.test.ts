@@ -225,9 +225,12 @@ describe("MCP runtime tools", () => {
   });
 
   it("app_restart defaults to all", async () => {
+    deps.apps.setPreviewCommit("alpha", "a".repeat(40));
     const res = await call("app_restart", { app: "alpha" });
     expect(seen[0]).toEqual({ route: "POST /restart", body: { process: "all" } });
     expect(res.json).toMatchObject({ restarted: "all", processes: { vite: { state: "running" } } });
+    // A full restart also tells the agent again which commit the preview has.
+    expect(seen.at(-1)?.route).toBe("POST /sync");
   });
 
   it("app_sync_status reports synced, syncing and failed", async () => {
@@ -325,6 +328,9 @@ describe("MCP runtime tools", () => {
     expect(tooMany.isError).toBe(true);
     const evalAction = await call("preview_console", { app: "alpha", actions: [{ evaluate: "fetch('x')" }] });
     expect(evalAction.isError).toBe(true);
+    const live = await call("preview_screenshot", { app: "alpha", target: "live", actions: [{ click: "#buy" }] });
+    expect(live.isError).toBe(true);
+    expect(live.text).toContain("only work on the preview");
     expect(deps.browser.running).toBe(false);
   });
 
@@ -346,7 +352,7 @@ describe("AGENTS.md", () => {
   it("names only tools the server has", async () => {
     const { tools } = await client.listTools();
     const names = new Set(tools.map((t) => t.name));
-    const mentioned = [...agentsMd.matchAll(/`((?:app|apps|pb|preview)_[a-z_]+)`/g)].map((m) => m[1]!);
+    const mentioned = [...agentsMd.matchAll(/`((?!job_id`)(?:app|apps|job|pb|preview)_[a-z_]+)`/g)].map((m) => m[1]!);
     expect(mentioned.length).toBeGreaterThan(10);
     expect(mentioned.filter((n) => !names.has(n))).toEqual([]);
   });
@@ -354,7 +360,7 @@ describe("AGENTS.md", () => {
   it("mentions every tool an agent uses after cloning", async () => {
     const { tools } = await client.listTools();
     // Used before AGENTS.md exists in the clone; the server instructions cover them.
-    const beforeClone = new Set(["apps_create", "apps_list", "app_connect"]);
+    const beforeClone = new Set(["apps_create", "apps_list", "app_connect", "templates_list"]);
     const missing = tools.map((t) => t.name).filter((n) => !beforeClone.has(n) && !agentsMd.includes(`\`${n}\``));
     expect(missing).toEqual([]);
   });

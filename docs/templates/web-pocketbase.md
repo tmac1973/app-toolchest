@@ -58,6 +58,8 @@ Only `main` deploys. Force-pushes to `main` are refused.
 2. `npm run build` runs on the commit in a separate directory. A type error or build error stops here, and live stays as it was.
 3. The new build is switched in. The newest five builds are kept, so `app_rollback` can switch back without rebuilding.
 
+A promote can be cancelled until the switch. If the build takes longer than ten minutes, it is stopped and live stays as it was.
+
 Rollback changes code only, never data. To bring data back, restore a backup from the app's page in the manager.
 
 ## Rules the agent follows

@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { getGrants } from "../../oauth/grants.js";
+import { earlierGrants, getGrants } from "../../oauth/grants.js";
 import { ConsentPage, ConsentResultPage } from "../../ui/pages/consent.js";
 import type { AppEnv } from "../context.js";
 import { requireAdmin } from "../middleware/require-admin.js";
@@ -22,6 +22,7 @@ consentRoutes.get("/oauth/consent", (c) => {
       redirectUri={req.params.redirectUri}
       apps={apps.list().map((a) => a.name)}
       current={getGrants(db, req.client.client_id)}
+      earlier={earlierGrants(db, req.client.client_id, req.client.client_name)}
     />,
   );
 });

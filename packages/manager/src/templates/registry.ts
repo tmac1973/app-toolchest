@@ -16,6 +16,7 @@ const port = z.number().int().min(1).max(65535);
 const TemplateManifest = z.object({
   id: z.string().regex(/^[a-z0-9-]+$/),
   version: z.string().regex(/^\d+\.\d+\.\d+$/),
+  title: z.string().min(1),
   description: z.string(),
   image: z.string().min(1),
   ports: z.object({ preview: port, live: port, agent: port }),

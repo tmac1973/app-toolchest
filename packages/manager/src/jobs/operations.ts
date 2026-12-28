@@ -1,0 +1,92 @@
+import type { BackupService } from "../apps/backups.js";
+import type { ReleaseService } from "../apps/releases.js";
+import { AppError, type AppService } from "../apps/service.js";
+import { promotionOut } from "../mcp/format.js";
+import type { JobRequest, JobService, JobView } from "./service.js";
+import { JobFailure } from "./types.js";
+
+/**
+ * The operations clients and the web UI run as jobs. Each checks what it can
+ * before it starts, so plain mistakes fail at once instead of in the job.
+ */
+
+export interface OperationDeps {
+  apps: AppService;
+  releases: ReleaseService;
+  backups: BackupService;
+  jobs: JobService;
+}
+
+export type Requester = Pick<JobRequest, "actor" | "clientId">;
+
+/** `onReserved` runs once the name is claimed and before any work, e.g. to grant access. */
+export async function startCreate(
+  d: OperationDeps,
+  who: Requester,
+  name: string,
+  template?: string,
+  onReserved: () => void = () => {},
+): Promise<JobView> {
+  await d.apps.reserve(name, who.actor, template);
+  onReserved();
+  return d.jobs.start({ ...who, type: "create", app: name }, async (job) => {
+    await d.apps.provision(name, who.actor, job);
+    const urls = d.apps.urls(name);
+    return {
+      name,
+      status: "running",
+      previewUrl: urls.preview,
+      liveUrl: urls.live,
+      next_step: `Call app_connect with app "${name}" to get a clone command, then read AGENTS.md in the clone.`,
+    };
+  });
+}
+
+/** Pins `ref` to the commit it names now; a push while the job waits does not change what goes live. */
+export async function startPromote(
+  d: OperationDeps,
+  who: Requester,
+  app: string,
+  ref?: string,
+): Promise<{ job: JobView; commit: string }> {
+  const commit = await d.releases.resolve(app, ref);
+  const job = d.jobs.start({ ...who, type: "promote", app }, async (ctx) => {
+    const r = await d.releases.promote(app, who.actor, commit, ctx);
+    if (r.ok) return { ok: true, liveUrl: d.apps.urls(app).live, promotion: promotionOut(r.promotion) };
+    throw new JobFailure(r.error ?? "promote failed", {
+      result: { ok: false, failedAt: r.failedAt, promotion: promotionOut(r.promotion) },
+      logTail: r.promotion.logTail,
+    });
+  });
+  return { job, commit };
+}
+
+export function startRollback(d: OperationDeps, who: Requester, app: string, promotionId?: number): JobView {
+  requireRunning(d, app);
+  return d.jobs.start({ ...who, type: "rollback", app }, async () => {
+    const live = await d.releases.rollback(app, who.actor, promotionId);
+    return { ok: true, liveUrl: d.apps.urls(app).live, live: promotionOut(live) };
+  });
+}
+
+export function startBackup(d: OperationDeps, who: Requester, app: string): JobView {
+  requireRunning(d, app);
+  return d.jobs.start({ ...who, type: "backup", app }, async () => {
+    const b = await d.backups.create(app, who.actor);
+    return { ok: true, backup: { name: b.name, createdAt: b.createdAt?.toISOString() ?? null } };
+  });
+}
+
+export function startRestore(d: OperationDeps, who: Requester, app: string, backup: string): JobView {
+  requireRunning(d, app);
+  return d.jobs.start({ ...who, type: "restore", app }, async () => {
+    await d.backups.restore(app, backup, who.actor);
+    return { ok: true, backup: { name: backup } };
+  });
+}
+
+function requireRunning(d: OperationDeps, app: string): void {
+  const view = d.apps.get(app);
+  if (!view) throw new AppError(404, `No app named "${app}".`);
+  if (view.status !== "running") throw new AppError(409, `App "${app}" is ${view.status}; start it first.`);
+}

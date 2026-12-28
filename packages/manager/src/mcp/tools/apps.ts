@@ -1,16 +1,15 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { DEFAULT_TEMPLATE } from "../../apps/service.js";
-import { createGitToken } from "../../git/tokens.js";
+import { createGitToken, revokeGitTokensForClient } from "../../git/tokens.js";
+import { startCreate } from "../../jobs/operations.js";
 import { addAppGrant } from "../../oauth/grants.js";
-import { requireApp, requireCreate, type McpContext } from "../context.js";
+import { requireApp, requireCreate, ToolError, type McpContext } from "../context.js";
 import { defineTool } from "../tool.js";
 import { appArg } from "./runtime.js";
 
-const CREATE_WAIT_MS = 150_000;
-
 export function registerAppTools(server: McpServer, ctx: McpContext): void {
-  const { apps, releases, config } = ctx.deps;
+  const { apps, releases, config, templates } = ctx.deps;
 
   defineTool(
     server,
@@ -47,36 +46,50 @@ export function registerAppTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Create app",
       description:
-        "Create a new web app from the web-pocketbase template (Vite + TypeScript + PocketBase). Waits until it is running. Next, call app_connect to clone it.",
+        "Create a new web app from a template (default web-pocketbase: Vite + TypeScript + PocketBase). Returns a job_id at once; setting the app up takes up to a few minutes. Call job_status until the job has succeeded, then app_connect to clone the app. If it fails, the app is removed again and the name is free.",
       input: {
         name: z
           .string()
           .describe(
             "3–32 chars: lowercase letters, digits and dashes, starting with a letter. Used in the URL, e.g. my-game.",
           ),
+        template: z.string().max(64).default(DEFAULT_TEMPLATE).describe("Template id from templates_list."),
       },
     },
-    async ({ name }) => {
+    async ({ name, template }) => {
       requireCreate(ctx);
-      const { ready } = await apps.create(name, ctx.actor, DEFAULT_TEMPLATE);
-      addAppGrant(ctx.deps.db, ctx.clientId, name);
-      ctx.grants.apps.add(name);
-      const finished = await Promise.race([
-        ready.then(() => "ready" as const),
-        new Promise<"waiting">((r) => setTimeout(() => r("waiting"), CREATE_WAIT_MS)),
-      ]);
-      const view = apps.get(name)!;
+      const job = await startCreate(ctx.deps, { actor: ctx.actor, clientId: ctx.clientId }, name, template, () => {
+        addAppGrant(ctx.deps.db, ctx.clientId, name);
+      });
       return {
-        name,
-        status: view.status,
-        previewUrl: view.urls.preview,
-        liveUrl: view.urls.live,
-        next_step:
-          finished === "ready"
-            ? `Call app_connect with app "${name}" to get a clone command, then read AGENTS.md in the clone.`
-            : `The app is still being set up. Call app_status with app "${name}" until status is "running", then app_connect.`,
+        job_id: job.id,
+        status: job.status,
+        app: name,
+        next_step: "Call job_status with this job_id until status is succeeded, failed or cancelled.",
       };
     },
+  );
+
+  defineTool(
+    server,
+    ctx,
+    "templates_list",
+    {
+      title: "List templates",
+      description: "The templates apps_create can use, with what each contains.",
+      input: {},
+      annotations: { readOnlyHint: true },
+    },
+    () =>
+      Promise.resolve({
+        templates: templates.list().map((t) => ({
+          id: t.id,
+          title: t.title,
+          description: t.description,
+          version: t.version,
+          supports_empty: false,
+        })),
+      }),
   );
 
   defineTool(
@@ -132,11 +145,18 @@ export function registerAppTools(server: McpServer, ctx: McpContext): void {
       title: "Connect to app repo",
       description:
         "Get a git URL and token for an app's repository, plus the exact command to clone it. Pushing to main updates the preview. Call once per working copy.",
-      input: { app: appArg },
+      input: {
+        app: appArg,
+        replace: z
+          .boolean()
+          .default(false)
+          .describe("Revoke the tokens this connection got earlier for this app. Older working copies then stop working."),
+      },
     },
-    ({ app }) => {
+    ({ app, replace }) => {
       requireApp(ctx, app);
-      if (!apps.get(app)) throw new Error(`App "${app}" no longer exists.`);
+      if (!apps.get(app)) throw new ToolError(`App "${app}" no longer exists.`);
+      if (replace) revokeGitTokensForClient(ctx.deps.db, ctx.clientId, app);
       const { token } = createGitToken(ctx.deps.db, app, { kind: "oauth", clientId: ctx.clientId });
       const gitUrl = `${config.publicUrl}/git/${app}.git`;
       const authedUrl = gitUrl.replace("://", `://toolchest:${token}@`);

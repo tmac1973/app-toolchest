@@ -5,6 +5,9 @@ import { appPaths } from "../apps/paths.js";
 import type { AppService } from "../apps/service.js";
 import { MAIN, type RepoStore } from "./repos.js";
 
+/** Waits before asking the agent again; a container that is just starting needs a moment. */
+const SYNC_RETRY_MS = [1_000, 5_000, 15_000];
+
 /** Index file for the preview checkout; outside `src` so the app never sees it. */
 export function previewIndexFile(dataDir: string, app: string): string {
   return join(appPaths(dataDir, app).root, "index-src");
@@ -20,7 +23,7 @@ export class PushHandler {
   private readonly chains = new Map<string, Promise<void>>();
 
   constructor(
-    private readonly d: { db: Db; dataDir: string; repos: RepoStore; apps: AppService },
+    private readonly d: { db: Db; dataDir: string; repos: RepoStore; apps: AppService; syncRetryMs?: number[] },
   ) {}
 
   /** Fire-and-forget entry point for the git HTTP route. */
@@ -50,16 +53,25 @@ export class PushHandler {
     await this.d.repos.checkout(app, sha, appPaths(this.d.dataDir, app).src, previewIndexFile(this.d.dataDir, app));
     this.d.apps.setPreviewCommit(app, sha);
 
-    if (view.status !== "running") {
-      // The agent's boot sync applies it on the next start.
-      audit(this.d.db, "system", "git.push", app, { commit: sha, sync: "deferred until the app starts" });
-      return;
-    }
-    try {
-      const jobId = await this.d.apps.agent(app).sync(sha);
-      audit(this.d.db, "system", "git.push", app, { commit: sha, syncJob: jobId });
-    } catch (err) {
-      audit(this.d.db, "system", "git.push_sync_failed", app, { commit: sha, error: (err as Error).message });
+    const retries = this.d.syncRetryMs ?? SYNC_RETRY_MS;
+    for (let attempt = 0; ; attempt++) {
+      if (this.d.apps.get(app)?.status !== "running") {
+        // The sync after the next start applies it.
+        audit(this.d.db, "system", "git.push", app, { commit: sha, sync: "deferred until the app starts" });
+        return;
+      }
+      try {
+        const jobId = await this.d.apps.agent(app).sync(sha);
+        audit(this.d.db, "system", "git.push", app, { commit: sha, syncJob: jobId });
+        return;
+      } catch (err) {
+        const delay = retries[attempt];
+        if (delay === undefined) {
+          audit(this.d.db, "system", "git.push_sync_failed", app, { commit: sha, error: (err as Error).message });
+          return;
+        }
+        await new Promise((r) => setTimeout(r, delay));
+      }
     }
   }
 }

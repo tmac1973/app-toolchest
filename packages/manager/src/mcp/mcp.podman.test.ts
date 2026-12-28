@@ -52,8 +52,19 @@ afterAll(async () => {
 
 const json = (r: unknown) => JSON.parse((r as { content: { text: string }[] }).content[0]!.text) as Record<string, string>;
 
+/** apps_create, then job_status until the app is ready. Returns the job's result. */
+async function create(name: string): Promise<Record<string, string>> {
+  const started = json(await client.callTool({ name: "apps_create", arguments: { name } }));
+  for (;;) {
+    const job = json(await client.callTool({ name: "job_status", arguments: { job_id: started.job_id } }));
+    if (job.status === "queued" || job.status === "running") continue;
+    expect(job).toMatchObject({ status: "succeeded", error: null });
+    return job.result as unknown as Record<string, string>;
+  }
+}
+
 it("apps_create provisions an app, grants it, and app_connect's clone command works", async () => {
-  const created = json(await client.callTool({ name: "apps_create", arguments: { name: NAME } }, undefined, { timeout: 200_000 }));
+  const created = await create(NAME);
   expect(created).toMatchObject({ name: NAME, status: "running" });
   expect(created.next_step).toContain("app_connect");
 
@@ -70,7 +81,7 @@ it("apps_create provisions an app, grants it, and app_connect's clone command wo
 }, 240_000);
 
 it("keeps a client granted one app out of every other app, over MCP and git", async () => {
-  await client.callTool({ name: "apps_create", arguments: { name: OTHER } }, undefined, { timeout: 200_000 });
+  await create(OTHER);
   const { accessToken } = await issueTestToken(deps, { apps: [OTHER] }, "Only other");
   const narrow = new Client({ name: "narrow", version: "1.0.0" });
   await narrow.connect(

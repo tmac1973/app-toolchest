@@ -3,7 +3,6 @@ import { audit } from "../audit.js";
 import type { Db } from "../db/index.js";
 import { backups } from "../db/schema.js";
 import { backupNameOf, type AgentClient } from "./agent-client.js";
-import type { AppLocks } from "./locks.js";
 import { AppError, type AppService } from "./service.js";
 
 export type BackupAgent = Pick<AgentClient, "backup" | "backups" | "restore" | "waitJob">;
@@ -20,11 +19,10 @@ export interface BackupView {
 export interface BackupServiceDeps {
   db: Db;
   apps: AppService;
-  locks: AppLocks;
   agentFor?: (app: string) => BackupAgent;
 }
 
-/** PocketBase data backups. Restore is owner-only (UI), because it replaces current data. */
+/** PocketBase data backups. Create and restore run as jobs (`jobs/operations.ts`), one at a time per app. Restore is owner-only (UI), because it replaces current data. */
 export class BackupService {
   private readonly agentFor: (app: string) => BackupAgent;
 
@@ -32,21 +30,19 @@ export class BackupService {
     this.agentFor = d.agentFor ?? ((app) => d.apps.agent(app));
   }
 
-  create(app: string, actor: string): Promise<BackupView> {
-    return this.d.locks.run(app, async () => {
-      this.requireRunning(app);
-      const agent = this.agentFor(app);
-      const job = await agent.waitJob(await agent.backup("manual"));
-      if (job.status !== "succeeded") throw new AppError(500, `Backup failed: ${job.error ?? "unknown error"}`);
-      const name = backupNameOf(job);
-      const row = this.d.db
-        .insert(backups)
-        .values({ appName: app, fileName: name, reason: "manual" })
-        .returning()
-        .get();
-      audit(this.d.db, actor, "app.backup", app, { name });
-      return { name, size: null, createdAt: row.createdAt, reason: "manual" };
-    });
+  async create(app: string, actor: string): Promise<BackupView> {
+    this.requireRunning(app);
+    const agent = this.agentFor(app);
+    const job = await agent.waitJob(await agent.backup("manual"));
+    if (job.status !== "succeeded") throw new AppError(500, `Backup failed: ${job.error ?? "unknown error"}`);
+    const name = backupNameOf(job);
+    const row = this.d.db
+      .insert(backups)
+      .values({ appName: app, fileName: name, reason: "manual" })
+      .returning()
+      .get();
+    audit(this.d.db, actor, "app.backup", app, { name });
+    return { name, size: null, createdAt: row.createdAt, reason: "manual" };
   }
 
   /**
@@ -83,20 +79,18 @@ export class BackupService {
   }
 
   /** Replace the app's PocketBase data with a backup, then wait until the app is healthy. */
-  restore(app: string, name: string, actor: string): Promise<void> {
-    return this.d.locks.run(app, async () => {
-      this.requireRunning(app);
-      const agent = this.agentFor(app);
-      const known = (await agent.backups()).backups.some((b) => b.key === name);
-      if (!known) throw new AppError(404, `No backup named "${name}" for ${app}.`);
-      const job = await agent.waitJob(await agent.restore(name));
-      if (job.status !== "succeeded") throw new AppError(500, `Restore failed: ${job.error ?? "unknown error"}`);
-      await this.d.apps.waitHealthy(app, 120_000);
-      audit(this.d.db, actor, "app.restore", app, { name });
-    });
+  async restore(app: string, name: string, actor: string): Promise<void> {
+    this.requireRunning(app);
+    const agent = this.agentFor(app);
+    const known = (await agent.backups()).backups.some((b) => b.key === name);
+    if (!known) throw new AppError(404, `No backup named "${name}" for ${app}.`);
+    const job = await agent.waitJob(await agent.restore(name));
+    if (job.status !== "succeeded") throw new AppError(500, `Restore failed: ${job.error ?? "unknown error"}`);
+    await this.d.apps.waitHealthy(app, 120_000);
+    audit(this.d.db, actor, "app.restore", app, { name });
   }
 
-  private requireRunning(app: string): void {
+  requireRunning(app: string): void {
     const view = this.d.apps.get(app);
     if (!view) throw new AppError(404, `No app named "${app}".`);
     if (view.status !== "running") throw new AppError(409, `App "${app}" is ${view.status}; start it first.`);

@@ -13,6 +13,7 @@ import { FailureLimiter } from "../auth/rate-limit.js";
 import { loadConfig, type Config } from "../config.js";
 import { openDb } from "../db/index.js";
 import { apps as appsTable } from "../db/schema.js";
+import { JobService } from "../jobs/service.js";
 import { PushHandler } from "../git/post-receive.js";
 import { RepoStore } from "../git/repos.js";
 import { mcpResourceUrl } from "../oauth/mount.js";
@@ -43,7 +44,7 @@ export async function waitFor(what: string, fn: () => Promise<boolean> | boolean
   throw new Error(`timed out waiting for ${what}`);
 }
 
-export type TestDeps = Deps & { runtime: ReturnType<typeof createRuntime>; caddy: CaddyAdmin };
+export type TestDeps = Deps & { locks: AppLocks; runtime: ReturnType<typeof createRuntime>; caddy: CaddyAdmin };
 
 /** The manager's object graph over an in-memory DB. Nothing touches Podman or Caddy until used. */
 export function makeDeps(env: Record<string, string> = {}): TestDeps {
@@ -65,8 +66,9 @@ export function makeDeps(env: Record<string, string> = {}): TestDeps {
   const oauth = new OAuthProvider({ db, secretKey, resourceUrl: mcpResourceUrl(config), consentPath: "/oauth/consent" });
   const pushes = new PushHandler({ db, dataDir: config.dataDir, repos, apps });
   const locks = new AppLocks();
-  const releases = new ReleaseService({ db, dataDir: config.dataDir, repos, apps, locks });
-  const backups = new BackupService({ db, apps, locks });
+  const jobs = new JobService({ db, locks });
+  const releases = new ReleaseService({ db, dataDir: config.dataDir, repos, apps });
+  const backups = new BackupService({ db, apps });
   return {
     browser: new BrowserPool({ idleMs: 5_000 }),
     browserSessions: new SessionStore(),
@@ -79,6 +81,8 @@ export function makeDeps(env: Record<string, string> = {}): TestDeps {
     pushes,
     releases,
     backups,
+    jobs,
+    locks,
     oauth,
     templates,
     runtime,

@@ -37,7 +37,11 @@ export interface CaptureOptions {
   actions?: Action[];
   screenshot?: boolean;
   storageState?: StorageState | undefined;
+  /** Give up after this long in total, including the wait for a free browser context. */
+  timeoutMs?: number;
 }
+
+export class CaptureTimeout extends Error {}
 
 export interface ConsoleEntry {
   type: string;
@@ -93,7 +97,27 @@ async function runAction(page: Page, a: Action): Promise<void> {
  * a screenshot, console output, uncaught errors and failed requests. Listeners
  * are attached before navigation so nothing from the first load is missed.
  */
-export function capture(pool: BrowserPool, opts: CaptureOptions): Promise<CaptureResult> {
+export async function capture(pool: BrowserPool, opts: CaptureOptions): Promise<CaptureResult> {
+  if (opts.timeoutMs === undefined) return load(pool, opts, new AbortController().signal);
+  const abort = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new CaptureTimeout("capture timed out"));
+      abort.abort();
+    }, opts.timeoutMs);
+  });
+  const loading = load(pool, opts, abort.signal);
+  loading.catch(() => {}); // After a timeout nobody waits for it any more.
+  try {
+    return await Promise.race([loading, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Aborting `signal` closes the browser context, which ends every step in progress. */
+function load(pool: BrowserPool, opts: CaptureOptions, signal: AbortSignal): Promise<CaptureResult> {
   const viewport = VIEWPORTS[opts.viewport ?? "desktop"];
   const waitMs = Math.min(Math.max(opts.waitMs ?? 1000, 0), 10_000);
   const contextOptions: BrowserContextOptions = {
@@ -103,6 +127,8 @@ export function capture(pool: BrowserPool, opts: CaptureOptions): Promise<Captur
   };
 
   return pool.withContext(contextOptions, async (ctx) => {
+    signal.throwIfAborted();
+    signal.addEventListener("abort", () => void ctx.close().catch(() => {}), { once: true });
     const result: CaptureResult = {
       png: null,
       title: null,

@@ -4,6 +4,7 @@ import type { BrowserPool } from "../browser/pool.js";
 import type { SessionStore } from "../browser/sessions.js";
 import type { ReleaseService } from "../apps/releases.js";
 import type { AppService } from "../apps/service.js";
+import type { JobService } from "../jobs/service.js";
 import type { FailureLimiter } from "../auth/rate-limit.js";
 import type { Session } from "../auth/session.js";
 import type { Config } from "../config.js";
@@ -25,6 +26,7 @@ export interface Deps {
   pushes: PushHandler;
   releases: ReleaseService;
   backups: BackupService;
+  jobs: JobService;
   oauth: OAuthProvider;
   templates: TemplateRegistry;
   /** Headless Chromium for preview screenshots. */

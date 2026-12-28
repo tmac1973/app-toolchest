@@ -1,0 +1,65 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { createSession, SESSION_COOKIE } from "../auth/session.js";
+import { JobFailure } from "../jobs/types.js";
+import { insertAppRow, makeDeps, type TestDeps } from "../testing/stack.test-helper.js";
+import { createAdmin } from "./admin.js";
+import { createApp } from "./server.js";
+
+let deps: TestDeps;
+let app: ReturnType<typeof createApp>;
+let session: { cookie: string; csrf: string };
+
+beforeEach(() => {
+  deps = makeDeps({ TC_DATA_DIR: "/nonexistent/tc-data" });
+  app = createApp(deps);
+  createAdmin(deps.db, "owner", "unused-hash");
+  const s = createSession(deps.db);
+  session = { cookie: `${SESSION_COOKIE}=${s.id}`, csrf: s.csrfToken };
+  insertAppRow(deps, "alpha");
+  insertAppRow(deps, "beta");
+});
+
+const get = (path: string) => app.request(path, { headers: { cookie: session.cookie } });
+const post = (path: string, csrf = session.csrf) =>
+  app.request(path, {
+    method: "POST",
+    headers: { cookie: session.cookie, "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ _csrf: csrf }).toString(),
+  });
+
+/** A client's promote that runs until somebody cancels it. */
+const clientPromote = () =>
+  deps.jobs.start({ type: "promote", app: "alpha", actor: "client:x", clientId: "x" }, (ctx) => {
+    ctx.step("build");
+    return new Promise((_, reject) => ctx.signal.addEventListener("abort", () => reject(new JobFailure("Cancelled."))));
+  });
+
+describe("jobs on the app page", () => {
+  it("shows a client's job with its step, and the owner can cancel it", async () => {
+    const job = clientPromote();
+    await expect.poll(() => deps.jobs.get(job.id)?.step).toBe("build");
+    const running = await get("/apps/alpha/jobs");
+    expect(running.headers.get("hx-refresh")).toBeNull();
+    const html = await running.text();
+    expect(html).toContain("is running: build");
+    expect(html).toContain(`/apps/alpha/jobs/${job.id}/cancel`);
+
+    const res = await post(`/apps/alpha/jobs/${job.id}/cancel`);
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe(`/apps/alpha?job=${job.id}`);
+    expect((await deps.jobs.wait(job.id, 1000))?.status).toBe("cancelled");
+
+    // Nothing runs any more: the page is told to reload, and the outcome stays visible there.
+    const ended = await get(`/apps/alpha/jobs?job=${job.id}`);
+    expect(ended.headers.get("hx-refresh")).toBe("true");
+    expect(await ended.text()).toContain("was cancelled");
+  });
+
+  it("needs a CSRF token and the right app to cancel", async () => {
+    const job = clientPromote();
+    expect((await post(`/apps/alpha/jobs/${job.id}/cancel`, "wrong")).status).toBe(403);
+    expect((await post(`/apps/beta/jobs/${job.id}/cancel`)).status).toBe(404);
+    expect(deps.jobs.active("alpha")).toHaveLength(1);
+    deps.jobs.cancel(job.id);
+  });
+});

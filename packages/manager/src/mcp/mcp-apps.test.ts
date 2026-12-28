@@ -110,6 +110,63 @@ describe("MCP server", () => {
     await expect(client.listTools()).rejects.toThrow();
   });
 
+  it("app_connect with replace revokes only the caller's own tokens for that app", async () => {
+    const mine = await issueTestToken(deps, { apps: ["alpha", "beta"] });
+    const other = await issueTestToken(deps, { apps: ["alpha"] });
+    const client = await connect(mine.accessToken);
+    const otherClient = await connect(other.accessToken);
+    const token = async (c: Client, app: string, replace?: boolean) =>
+      (await call(c, "app_connect", { app, ...(replace ? { replace } : {}) })).json.token as string;
+    const old = await token(client, "alpha");
+    const beta = await token(client, "beta");
+    const theirs = await token(otherClient, "alpha");
+    const second = await token(client, "alpha");
+    expect(gitAuthorized(deps.db, "alpha", basic(old))).toBe(true);
+    const fresh = await token(client, "alpha", true);
+    expect([old, second, fresh, theirs].map((t) => gitAuthorized(deps.db, "alpha", basic(t)))).toEqual([false, false, true, true]);
+    expect(gitAuthorized(deps.db, "beta", basic(beta))).toBe(true);
+    await client.close();
+    await otherClient.close();
+  });
+
+  it("job_status and job_cancel follow who started the job and who holds a grant", async () => {
+    const owner = await issueTestToken(deps, { apps: ["alpha"] });
+    const colleague = await issueTestToken(deps, { apps: ["alpha"] });
+    const stranger = await issueTestToken(deps, { apps: ["beta"] });
+    const [a, b, c] = await Promise.all([owner, colleague, stranger].map((t) => connect(t.accessToken)));
+    const job = deps.jobs.start(
+      { type: "promote", app: "alpha", actor: `client:${owner.clientId}`, clientId: owner.clientId },
+      (ctx) => new Promise((_, reject) => ctx.signal.addEventListener("abort", () => reject(new Error("stopped")))),
+    );
+    const args = { job_id: job.id };
+    expect((await call(b!, "job_status", { ...args, wait_sec: 0 })).json).toMatchObject({ status: "running", app: "alpha", type: "promote" });
+    expect((await call(c!, "job_status", { ...args, wait_sec: 0 })).text).toContain("No job");
+    expect((await call(b!, "job_cancel", args)).text).toContain("did not start that job");
+    expect((await call(c!, "job_cancel", args)).text).toContain("No job");
+    expect((await call(a!, "job_status", { ...args, wait_sec: 41 })).isError).toBe(true);
+    expect((await call(a!, "job_cancel", args)).isError).toBe(false);
+    expect((await call(a!, "job_status", args)).json).toMatchObject({ status: "cancelled" });
+    await Promise.all([a, b, c].map((x) => x!.close()));
+  });
+
+  it("apps_create checks the name and template before it starts a job", async () => {
+    const { accessToken } = await issueTestToken(deps, { createApps: true });
+    const client = await connect(accessToken);
+    expect((await call(client, "apps_create", { name: "alpha" })).text).toContain("already exists");
+    expect((await call(client, "apps_create", { name: "fresh", template: "nope" })).text).toContain('Unknown template "nope"');
+    expect(deps.apps.get("fresh")).toBeNull();
+    expect((await call(client, "templates_list")).json).toMatchObject({
+      templates: [{ id: "web-pocketbase", title: "Web app with PocketBase", supports_empty: false }],
+    });
+    await client.close();
+  });
+
+  it("/api/info identifies the server without a token", async () => {
+    const res = await fetch(`${base}/api/info`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ name: "app-toolchest", version: expect.any(String) as string, mcp_url: `${base}/mcp` });
+  });
+
   it("removing an app grant revokes that client's git tokens for the app", async () => {
     const { accessToken, clientId } = await issueTestToken(deps, { apps: ["alpha", "beta"] });
     const client = await connect(accessToken);

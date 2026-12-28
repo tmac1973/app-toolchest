@@ -1,11 +1,14 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { Actions, capture, type CaptureResult } from "../../browser/capture.js";
+import { Actions, capture, CaptureTimeout, type CaptureResult } from "../../browser/capture.js";
 import { allowedHosts, targetUrl } from "../../browser/url.js";
 import { requireApp, ToolError, type McpContext } from "../context.js";
 import { defineTool } from "../tool.js";
 import { appArg } from "./runtime.js";
+
+/** Most MCP clients give up on a call after 60 seconds; answer before that. */
+const TOTAL_MS = 40_000;
 
 const common = {
   app: appArg,
@@ -13,7 +16,7 @@ const common = {
   path: z.string().max(2000).default("/").describe('Path on the app\'s site, starting with "/", e.g. "/login?next=%2F".'),
   wait_ms: z.number().int().min(0).max(10_000).default(1000).describe("Wait after the page loads, before actions."),
   actions: Actions.optional().describe(
-    'Up to 20 steps run after the wait, e.g. [{"click":"#start"},{"press":"ArrowLeft"},{"wait":500}]. Steps: click, fill+value, press, key_down, key_up (keys like "ArrowUp", " ", "Enter"), wait (ms, max 5000), mouse_click [x, y].',
+    'Up to 20 steps run after the wait, e.g. [{"click":"#start"},{"press":"ArrowLeft"},{"wait":500}]. Steps: click, fill+value, press, key_down, key_up (keys like "ArrowUp", " ", "Enter"), wait (ms, max 5000), mouse_click [x, y]. Preview only: actions on live could change live data.',
   ),
   session: z
     .string()
@@ -48,6 +51,9 @@ export function registerPreviewTools(server: McpServer, ctx: McpContext): void {
     extra: { viewport?: "desktop" | "mobile"; fullPage?: boolean; screenshot: boolean },
   ) {
     requireApp(ctx, a.app);
+    if (a.target === "live" && a.actions?.length) {
+      throw new ToolError("actions only work on the preview: clicks and form entries on live could change live data.");
+    }
     const view = apps.get(a.app);
     if (!view) throw new ToolError(`App '${a.app}' no longer exists.`);
     if (view.status !== "running") throw new ToolError(`App '${a.app}' is ${view.status}. The owner can start it in App Toolchest.`);
@@ -67,6 +73,12 @@ export function registerPreviewTools(server: McpServer, ctx: McpContext): void {
       ...(extra.fullPage ? { fullPage: true } : {}),
       ...(a.actions ? { actions: a.actions } : {}),
       ...(stored ? { storageState: stored } : {}),
+      timeoutMs: TOTAL_MS,
+    }).catch((err: unknown) => {
+      if (!(err instanceof CaptureTimeout)) throw err;
+      throw new ToolError(
+        `Stopped after ${TOTAL_MS / 1000} seconds: loading the page, the waits and the actions took too long together. Use fewer actions or shorter waits; app_logs may show why the page is slow.`,
+      );
     });
     if (a.session && result.storageState) browserSessions.set(ctx.clientId, a.app, a.session, result.storageState);
     return { url, result };

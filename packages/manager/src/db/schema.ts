@@ -167,6 +167,35 @@ export const promotions = sqliteTable(
   (t) => [index("promotions_app").on(t.appName)],
 );
 
+export const jobTypes = ["create", "promote", "rollback", "backup", "restore", "restart", "exec"] as const;
+export type JobType = (typeof jobTypes)[number];
+export const jobStatuses = ["queued", "running", "succeeded", "failed", "cancelled"] as const;
+export type JobStatus = (typeof jobStatuses)[number];
+
+/** Long operations. Not tied to apps by FK: the outcome of a failed create must outlive the app. */
+export const jobs = sqliteTable(
+  "jobs",
+  {
+    /** Random, so an id cannot be guessed. */
+    id: text("id").primaryKey(),
+    appName: text("app_name").notNull(),
+    type: text("type", { enum: jobTypes }).notNull(),
+    status: text("status", { enum: jobStatuses }).notNull(),
+    /** Audit actor: `admin` or `client:<client_id>`. */
+    actor: text("actor").notNull(),
+    clientId: text("client_id"),
+    /** What it is doing now, or was doing when it ended. */
+    step: text("step"),
+    result: text("result", { mode: "json" }).$type<Record<string, unknown>>(),
+    error: text("error"),
+    logTail: text("log_tail"),
+    createdAt: createdAt(),
+    startedAt: integer("started_at", { mode: "timestamp_ms" }),
+    finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("jobs_app").on(t.appName, t.status)],
+);
+
 /** Append-only record of who did what. Not tied to apps by FK so history survives app deletion. */
 export const auditLog = sqliteTable(
   "audit_log",

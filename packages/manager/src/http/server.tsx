@@ -12,6 +12,7 @@ import { csrfMiddleware, sessionMiddleware } from "./middleware/session.js";
 import { appRoutes } from "./routes/apps.js";
 import { connectionRoutes } from "./routes/connections.js";
 import { consentRoutes } from "./routes/consent.js";
+import { infoRoutes } from "./routes/info.js";
 import { loginRoutes } from "./routes/login.js";
 import { logsSseRoutes } from "./routes/logs-sse.js";
 import { setupRoutes } from "./routes/setup.js";
@@ -53,6 +54,8 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   app.route("/", gitHttpRoutes({ repos: deps.repos, onPush: deps.pushes.onPush }));
   // MCP uses bearer tokens, not cookies: also ahead of the session and CSRF middleware.
   app.route("/", mcpRoutes(deps));
+  // Public on purpose: clients use it to recognise the server before they sign in.
+  app.route("/", infoRoutes);
 
   app.use(sessionMiddleware, csrfMiddleware);
   app.route("/", setupRoutes);

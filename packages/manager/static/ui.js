@@ -14,4 +14,14 @@
     while (view.childElementCount > MAX_LOG_LINES) view.firstElementChild.remove();
     if (nearBottom.get(view) !== false) view.scrollTop = view.scrollHeight;
   });
+
+  // Consent page: tick what an earlier connection with the same name had.
+  document.addEventListener("click", (e) => {
+    const button = e.target.closest?.("[data-select-grants]");
+    if (!button) return;
+    const { createApps, apps } = JSON.parse(button.dataset.selectGrants);
+    for (const box of button.form.querySelectorAll('input[type="checkbox"]')) {
+      if (box.name === "create_apps" ? createApps : apps.includes(box.value)) box.checked = true;
+    }
+  });
 })();

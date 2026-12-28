@@ -11,8 +11,8 @@ export interface ReconcileReport {
 
 /**
  * Bring the world back in line with the DB after a manager (or host) restart:
- * apps marked running get their container started, interrupted creates and
- * deletes are flagged, and Caddy's routes are resynced.
+ * apps marked running get their container started, interrupted creates are
+ * removed so the name is free again, interrupted deletes are flagged, and Caddy's routes are resynced.
  */
 export async function reconcile(
   service: AppService,
@@ -23,10 +23,14 @@ export async function reconcile(
   const report: ReconcileReport = { started: [], failed: [], routesSynced: false };
 
   for (const app of service.list()) {
-    if (app.status === "creating" || app.status === "deleting") {
-      const verb = app.status === "creating" ? "creation" : "deletion";
-      service.setStatus(app.name, "error", `The manager stopped during ${verb}. Delete the app and try again.`);
-      log(`${app.name}: interrupted ${verb}, marked as error`);
+    if (app.status === "creating") {
+      await service.discard(app.name);
+      log(`${app.name}: interrupted creation, removed`);
+      continue;
+    }
+    if (app.status === "deleting") {
+      service.setStatus(app.name, "error", "The manager stopped during deletion. Delete the app again.");
+      log(`${app.name}: interrupted deletion, marked as error`);
       continue;
     }
     if (app.status !== "running") continue;

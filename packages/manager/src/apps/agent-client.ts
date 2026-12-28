@@ -110,10 +110,11 @@ export class AgentClient {
     return this.call("POST", `/jobs/${encodeURIComponent(id)}/cancel`, Job);
   }
 
-  /** Poll a job until it has ended. */
-  async waitJob(id: string, timeoutMs = 600_000): Promise<Job> {
+  /** Poll a job until it has ended. Throws AgentError 408 after `timeoutMs`; stops polling when `signal` aborts. */
+  async waitJob(id: string, timeoutMs = 600_000, signal?: AbortSignal): Promise<Job> {
     const deadline = Date.now() + timeoutMs;
     for (let delay = 100; ; delay = Math.min(delay * 2, 1000)) {
+      signal?.throwIfAborted();
       const job = await this.job(id);
       if (isFinished(job.status)) return job;
       if (Date.now() > deadline) throw new AgentError(408, `Job ${id} (${job.type}) did not finish in ${timeoutMs} ms`);

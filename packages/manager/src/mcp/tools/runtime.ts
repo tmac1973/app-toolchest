@@ -1,28 +1,19 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { PromotionView } from "../../apps/releases.js";
 import { MAIN } from "../../git/repos.js";
 import { requireApp, runningAgent, type McpContext } from "../context.js";
-import { formatLogLines, jobSummary, truncateTail } from "../format.js";
+import { startBackup, startPromote, startRollback } from "../../jobs/operations.js";
+import { formatLogLines, jobSummary, promotionOut, truncateTail } from "../format.js";
+import { finished } from "./jobs.js";
 import { defineTool } from "../tool.js";
 
 export const appArg = z.string().describe("App name, as returned by apps_list or apps_create.");
 const LOG_CHARS = 60_000;
 const RESTART_SETTLE_MS = 30_000;
 
-function promotionOut(p: PromotionView, withLog = false) {
-  return {
-    id: p.id,
-    commit: p.commit,
-    status: p.status,
-    backup: p.backupName,
-    createdAt: p.createdAt.toISOString(),
-    ...(withLog && p.logTail ? { logTail: truncateTail(p.logTail, 8_000) } : {}),
-  };
-}
-
 export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
-  const { apps, releases, backups, repos } = ctx.deps;
+  const { apps, releases, backups, repos, jobs } = ctx.deps;
+  const who = { actor: ctx.actor, clientId: ctx.clientId };
 
   defineTool(
     server,
@@ -59,7 +50,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Restart app processes",
       description:
-        "Restart processes inside the app's container: vite (preview dev server), pocketbase, caddy, or all. Use when a process is stuck or crashed. PocketBase also applies pending migrations when it restarts. Waits until the restarted processes are up (or crashed) and returns their states.",
+        "Restart processes inside the app's container: vite (preview dev server), pocketbase, caddy, or all. Use when a process is stuck or crashed. PocketBase also applies pending migrations when it restarts. Returns their states once they are up (or crashed), or a job_id for job_status if that takes longer than 40 seconds.",
       input: {
         app: appArg,
         process: z.enum(["pocketbase", "vite", "caddy", "all"]).default("all"),
@@ -67,19 +58,23 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     },
     async ({ app, process }) => {
       const agent = runningAgent(ctx, app);
-      let status = await agent.restart(process);
-      // A restarted process is "starting" until it is up; wait so the answer is the real outcome.
-      const watched = (s: typeof status) => s.processes.filter((p) => process === "all" || p.name === process);
-      const deadline = Date.now() + RESTART_SETTLE_MS;
-      while (watched(status).some((p) => p.state === "starting") && Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 500));
-        status = await agent.status();
-      }
-      return {
-        app,
-        restarted: process,
-        processes: Object.fromEntries(status.processes.map((p) => [p.name, { state: p.state, restarts: p.restarts }])),
-      };
+      const job = jobs.start({ ...who, type: "restart", app }, async () => {
+        let status = await agent.restart(process);
+        // A restarted process is "starting" until it is up; wait so the answer is the real outcome.
+        const watched = (s: typeof status) => s.processes.filter((p) => process === "all" || p.name === process);
+        const deadline = Date.now() + RESTART_SETTLE_MS;
+        while (watched(status).some((p) => p.state === "starting") && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 500));
+          status = await agent.status();
+        }
+        if (process === "all") await apps.resync(app);
+        return {
+          app,
+          restarted: process,
+          processes: Object.fromEntries(status.processes.map((p) => [p.name, { state: p.state, restarts: p.restarts }])),
+        };
+      });
+      return finished(ctx, job);
     },
   );
 
@@ -130,7 +125,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Promote to live",
       description:
-        "Publish a commit to the app's live URL: back up PocketBase data, run `npm ci && npm run build` for that commit in a separate directory, then switch live to it. If the backup or build fails, live keeps serving the old version and the build log is returned. Takes up to a few minutes.",
+        "Publish a commit to the app's live URL: back up PocketBase data, run `npm ci && npm run build` for that commit in a separate directory, then switch live to it. Returns a job_id at once: call job_status with it until the job has finished. If the backup or build fails, live keeps serving the old version and job_status returns the build log.",
       input: {
         app: appArg,
         ref: z
@@ -144,17 +139,14 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     },
     async ({ app, ref }) => {
       requireApp(ctx, app);
-      const result = await releases.promote(app, ctx.actor, ref ?? MAIN);
-      if (!result.ok) {
-        return {
-          ok: false,
-          failedAt: result.failedAt,
-          error: result.error,
-          promotion: promotionOut(result.promotion, true),
-          hint: "Live is unchanged. Fix the error (run `npm run build` locally), push, and promote again.",
-        };
-      }
-      return { ok: true, liveUrl: apps.urls(app).live, promotion: promotionOut(result.promotion) };
+      const { job, commit } = await startPromote(ctx.deps, who, app, ref);
+      return {
+        job_id: job.id,
+        status: job.status,
+        app,
+        commit,
+        next_step: "Call job_status with this job_id until status is succeeded, failed or cancelled.",
+      };
     },
   );
 
@@ -165,7 +157,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Roll back live",
       description:
-        "Switch the live site back to an earlier promoted build (default: the newest one that is not live now). Code only: PocketBase data and migrations are not rolled back. Get ids from app_promotions.",
+        "Switch the live site back to an earlier promoted build (default: the newest one that is not live now). Code only: PocketBase data and migrations are not rolled back. Get ids from app_promotions. If another job of this app is still running, returns a job_id for job_status.",
       input: {
         app: appArg,
         promotion_id: z.number().int().positive().optional().describe("Promotion id from app_promotions."),
@@ -174,8 +166,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     },
     async ({ app, promotion_id }) => {
       requireApp(ctx, app);
-      const p = await releases.rollback(app, ctx.actor, promotion_id);
-      return { ok: true, liveUrl: apps.urls(app).live, live: promotionOut(p) };
+      return finished(ctx, startRollback(ctx.deps, who, app, promotion_id));
     },
   );
 
@@ -206,13 +197,12 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Back up data",
       description:
-        "Take a manual backup of the app's PocketBase data (database and uploaded files). app_promote already backs up before each promote. Restoring is done by the owner in the App Toolchest UI.",
+        "Take a manual backup of the app's PocketBase data (database and uploaded files). app_promote already backs up before each promote. Restoring is done by the owner in the App Toolchest UI. If it takes longer than 40 seconds, returns a job_id for job_status.",
       input: { app: appArg },
     },
     async ({ app }) => {
       requireApp(ctx, app);
-      const b = await backups.create(app, ctx.actor);
-      return { ok: true, backup: { name: b.name, createdAt: b.createdAt?.toISOString() ?? null } };
+      return finished(ctx, startBackup(ctx.deps, who, app));
     },
   );
 

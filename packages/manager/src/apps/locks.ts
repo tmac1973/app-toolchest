@@ -1,6 +1,7 @@
 /**
- * One in-process lock per app. Promote, rollback, backup and restore all
- * change live files or PocketBase data, so they never overlap for one app.
+ * One in-process lock per name (an app, usually). JobService runs promote,
+ * rollback, backup and restore under it: they all change live files or
+ * PocketBase data, so they never overlap for one app.
  */
 export class AppLocks {
   private readonly tails = new Map<string, Promise<unknown>>();
