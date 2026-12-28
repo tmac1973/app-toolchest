@@ -54,6 +54,7 @@ export function jobOut(j: JobView) {
     type: j.type,
     app: j.appName,
     status: j.status,
+    ...(j.cancelRequested ? { cancel_requested: true } : {}),
     step: j.step,
     result: j.result,
     error: j.error,

@@ -255,7 +255,7 @@ describe("MCP runtime tools against a real app", () => {
       expect(await finish(started)).toMatchObject({ status: "cancelled", result: { failedAt: "build" } });
 
       const status = (await call("app_status", { app: NAME })).json;
-      expect(status).toMatchObject({ liveCommit: before, lastPromotion: { commit: slow, status: "failed" } });
+      expect(status).toMatchObject({ liveCommit: before, lastPromotion: { commit: slow, status: "cancelled" } });
       const processes = (await call("app_exec", { app: NAME, command: "ps -eo args || true; ls /app/build" })).json;
       expect(processes.stdout).not.toContain("sleep 300");
 

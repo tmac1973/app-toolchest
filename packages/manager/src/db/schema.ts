@@ -148,7 +148,7 @@ export const backups = sqliteTable(
   (t) => [index("backups_app").on(t.appName)],
 );
 
-export const promotionStatuses = ["building", "live", "superseded", "expired", "failed"] as const;
+export const promotionStatuses = ["building", "live", "superseded", "expired", "failed", "cancelled"] as const;
 export type PromotionStatus = (typeof promotionStatuses)[number];
 
 export const promotions = sqliteTable(

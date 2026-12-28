@@ -67,7 +67,7 @@ export function registerJobTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Cancel a job",
       description:
-        "Stop a job this connection started. A waiting job ends at once. A running create is stopped and the app removed; a running promote is stopped and live stays as it was, unless live has already switched. Other running jobs finish by themselves. Call job_status for the outcome.",
+        "Stop a job this connection started. A waiting job ends at once. A running create is stopped and the app removed; a running promote is stopped and live stays as it was, unless live has already switched. Other running jobs finish by themselves. Stopping takes a moment: until then the job is still running, with cancel_requested true. Call job_status for the outcome.",
       input: { job_id: jobArg },
       annotations: { destructiveHint: true },
     },

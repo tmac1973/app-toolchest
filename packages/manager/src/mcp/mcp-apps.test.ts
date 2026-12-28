@@ -144,7 +144,7 @@ describe("MCP server", () => {
     expect((await call(b!, "job_cancel", args)).text).toContain("did not start that job");
     expect((await call(c!, "job_cancel", args)).text).toContain("No job");
     expect((await call(a!, "job_status", { ...args, wait_sec: 41 })).isError).toBe(true);
-    expect((await call(a!, "job_cancel", args)).isError).toBe(false);
+    expect((await call(a!, "job_cancel", args)).json).toMatchObject({ status: "running", cancel_requested: true });
     expect((await call(a!, "job_status", args)).json).toMatchObject({ status: "cancelled" });
     await Promise.all([a, b, c].map((x) => x!.close()));
   });

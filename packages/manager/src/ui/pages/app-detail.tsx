@@ -58,15 +58,21 @@ const JOB_NAMES: Record<JobView["type"], string> = {
   exec: "Command",
 };
 
+function progress(job: JobView): string {
+  if (job.cancelRequested) return "is stopping";
+  if (job.status === "queued") return "is waiting for its turn";
+  return `is running${job.step ? `: ${job.step}` : ""}`;
+}
+
 function JobLine({ app, job, csrf }: { app: string; job: JobView; csrf: string }) {
   const name = JOB_NAMES[job.type];
   if (isActive(job.status)) {
     return (
       <div class="job" role="status">
         <span>
-          <strong>{name}</strong> {job.status === "queued" ? "is waiting for its turn" : `is running${job.step ? `: ${job.step}` : ""}`}…
+          <strong>{name}</strong> {progress(job)}…
         </span>
-        {canCancel(job) && (
+        {canCancel(job) && !job.cancelRequested && (
           <form method="post" action={`/apps/${app}/jobs/${job.id}/cancel`}>
             <input type="hidden" name="_csrf" value={csrf} />
             <button type="submit" class="secondary">

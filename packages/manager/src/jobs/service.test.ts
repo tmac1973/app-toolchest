@@ -84,8 +84,9 @@ describe("JobService", () => {
     const waiting = jobs.start(req("backup"), () => ((ran = true), Promise.resolve({})));
     await vi.waitFor(() => expect(jobs.get(running.id)?.status).toBe("running"));
     expect(jobs.cancel(waiting.id)?.status).toBe("cancelled");
-    jobs.cancel(running.id);
-    expect(await jobs.wait(running.id, 1000)).toMatchObject({ status: "cancelled", error: "stopped" });
+    expect(jobs.get(running.id)?.cancelRequested).toBe(false);
+    expect(jobs.cancel(running.id)).toMatchObject({ status: "running", cancelRequested: true });
+    expect(await jobs.wait(running.id, 1000)).toMatchObject({ status: "cancelled", cancelRequested: false, error: "stopped" });
     // The next job gets its turn, and the cancelled one never ran.
     const next = jobs.start(req("backup"), () => Promise.resolve({}));
     expect((await jobs.wait(next.id, 1000))?.status).toBe("succeeded");
