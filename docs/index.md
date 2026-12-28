@@ -24,7 +24,7 @@ features:
   - title: The agent can see its work
     details: Headless Chromium screenshots with clicks and key presses, console errors, logs from every process, and the PocketBase schema and records, all as typed tools.
   - title: Opinionated templates
-    details: Vite + TypeScript with PocketBase for auth and data, or with no backend at all for games and tools. Caddy serves the live build, and schema changes go through migrations in git.
+    details: Vite + TypeScript with PocketBase for auth and data, with a Node server and SQLite, or with no backend at all. Caddy serves the live build, and schema changes go through migrations in git.
 ---
 
 ## How it works

@@ -12,6 +12,7 @@ Pick it on the **New app** form, or ask your agent for it:
 | --- | --- |
 | a game, a tool or a page, with nothing to save or only settings and high scores in the visitor's own browser | `static` |
 | accounts, shared data, file uploads, or the same data on two devices | [`web-pocketbase`](./web-pocketbase) |
+| your own server code, or SQL | [`node-sqlite`](./node-sqlite) |
 
 An app can't switch templates later. If yours outgrows `static`, create a new app from another template and have your agent copy the frontend over.
 

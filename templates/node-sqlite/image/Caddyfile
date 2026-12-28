@@ -1,0 +1,27 @@
+# In-container Caddy: serves the promoted (live) build on :8080 and proxies
+# /api to the live server (preview's is on 8090, behind Vite). The host Caddy
+# routes <app>.localhost here.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:8080 {
+	root * /app/live/current
+
+	# In this order: the live server does not run before the first promote.
+	route {
+		# The manager asks this before it calls the app healthy.
+		respond /_toolchest/health "ok" 200
+
+		@unpromoted not file /index.html
+		respond @unpromoted "Not promoted yet. Build and promote the app to publish it here." 503
+
+		@api path /api /api/*
+		reverse_proxy @api 127.0.0.1:8091
+
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -28,6 +28,13 @@ describe("TemplateManifest", () => {
     expect(problems({}, plain)).toEqual([]);
   });
 
+  it("ties the data mounts to their backend", () => {
+    const mounts = { ...plainMounts, data: "/app/data", data_preview: "/app/data_preview" };
+    expect(problems({ backend: "sqlite", mounts }, plain)).toEqual([]);
+    expect(problems({ backend: "sqlite" }, plain)).toEqual(["mounts", "mounts"]);
+    expect(problems({ mounts }, plain)).toEqual(["mounts", "mounts"]);
+  });
+
   it.each([
     ["an unknown backend", { backend: "mysql" }, "backend"],
     ["no stack", { stack: "" }, "stack"],

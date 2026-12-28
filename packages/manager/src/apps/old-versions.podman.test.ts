@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startCopyData, startUpgrade } from "../jobs/operations.js";
 import { git } from "../git/git.js";
-import { DEFAULT_TEMPLATES_DIR, TemplateRegistry } from "../templates/registry.js";
+import { compareVersions, DEFAULT_TEMPLATES_DIR, TemplateRegistry } from "../templates/registry.js";
 import { freePort, makeDeps, startTestCaddy, type TestDeps } from "../testing/stack.test-helper.js";
 import { containerName, oldContainerName } from "./paths.js";
 import { AppService } from "./service.js";
@@ -24,7 +24,7 @@ const imageOf = (version: string) => `localhost/toolchest/web-pocketbase:${versi
 const available: string[] = [];
 {
   const { runtime } = makeDeps();
-  for (const v of ["1.0.0", "1.1.0", "1.2.0"]) if (await runtime.imageExists(imageOf(v)).catch(() => false)) available.push(v);
+  for (const v of ["1.0.0", "1.1.0", "1.2.0", "2.0.0"]) if (await runtime.imageExists(imageOf(v)).catch(() => false)) available.push(v);
   await runtime.close();
 }
 
@@ -40,9 +40,9 @@ const signUp = (host: string, user: string) => {
 };
 
 /** Accounts with a file each. */
-async function seed(): Promise<void> {
+async function seed(host: string): Promise<void> {
   for (const user of ["ann", "ben", "cat"]) {
-    const res = await signUp(NAME, user);
+    const res = await signUp(host, user);
     expect(res.status, await res.clone().text()).toBe(200);
   }
 }
@@ -89,10 +89,12 @@ describe.skipIf(available.length === 0)("apps on an older template version", () 
 
     // Everything from here on is the current manager.
     const status = await apps.agent(NAME).status();
-    expect(status.ready).toBe(version === "1.2.0" ? true : undefined);
-    expect(status.features).not.toContain("split-data");
-    await expect(startCopyData(deps, { actor: "admin" }, NAME)).rejects.toThrow(/still share their data/);
-    await seed();
+    const split = compareVersions(version, "2.0.0") >= 0;
+    expect(status.ready).toBe(compareVersions(version, "1.2.0") >= 0 ? true : undefined);
+    expect(status.features.includes("split-data")).toBe(split);
+    if (!split) await expect(startCopyData(deps, { actor: "admin" }, NAME)).rejects.toThrow(/still share their data/);
+    await seed(NAME);
+    if (split) await seed(`${NAME}-preview`);
     expect(apps.get(NAME)).toMatchObject({ templateVersion: version, updateTo: deps.templates.get("web-pocketbase").version });
     await apps.restart(NAME, "test");
     const { name } = await backups.create(NAME, "test");
@@ -105,7 +107,8 @@ describe.skipIf(available.length === 0)("apps on an older template version", () 
     const live = await (await fetch(url(NAME))).text();
     const before = await data("live");
     expect(before).toMatchObject({ users: { totalItems: 3 }, photo: PICTURE });
-    expect(await data("preview")).toEqual(before);
+    const previewBefore = await data("preview");
+    if (!split) expect(previewBefore).toEqual(before);
 
     const job = await jobs.wait(startUpgrade(deps, { actor: "admin" }, NAME).id, 120_000);
     expect(job, job?.error ?? "").toMatchObject({ status: "succeeded" });
@@ -113,7 +116,7 @@ describe.skipIf(available.length === 0)("apps on an older template version", () 
     expect(await (await fetch(url(NAME))).text()).toBe(live);
     // Every record and file is on both sides, and from now on they differ.
     expect(await data("live")).toEqual(before);
-    expect(await data("preview")).toEqual(before);
+    expect(await data("preview")).toEqual(previewBefore);
     expect((await signUp(`${NAME}-preview`, "preview-only")).status).toBe(200);
     expect(await data("live")).toEqual(before);
     // The new agent can promote on what the step prepared.

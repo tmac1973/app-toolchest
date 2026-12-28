@@ -55,5 +55,5 @@ pnpm check-audit blockfall
 ## Next
 
 - [Configuration](./configuration): ports, data directory, LAN host.
-- [The web-pocketbase template](./templates/web-pocketbase) and [the static template](./templates/static): what's in an app and how it runs.
+- The templates [web-pocketbase](./templates/web-pocketbase), [static](./templates/static) and [node-sqlite](./templates/node-sqlite): what's in an app and how it runs.
 - [MCP tools](./reference/mcp-tools): every tool the agent can call.

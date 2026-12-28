@@ -2,7 +2,7 @@
 
 # MCP tools
 
-App Toolchest's MCP server has 23 tools. A connection sees all of them, with two exceptions: the `pb_*` tools appear only if it was granted an app that uses PocketBase or may create apps, and `app_exec` is missing if the owner has switched shell access off (`allowExec = false`). Tools that take an `app` only work for apps the connection was granted, and `apps_create` needs the **Create apps** grant.
+App Toolchest's MCP server has 24 tools. A connection sees all of them, with two exceptions: the `pb_*` tools appear only if it was granted an app that uses PocketBase or may create apps, and `app_exec` is missing if the owner has switched shell access off (`allowExec = false`). Tools that take an `app` only work for apps the connection was granted, and `apps_create` needs the **Create apps** grant.
 
 ## Server instructions
 
@@ -16,7 +16,7 @@ Workflow:
 2. app_connect to get a clone command; clone, then read AGENTS.md in the clone (also available as a resource). It explains the app's stack and rules.
 3. Edit locally, commit, and `git push toolchest main`. Each push updates the app's preview URL.
 4. After every push, call app_sync_status until state is "synced" (or read the failure and fix it). app_logs has details.
-5. See the result with preview_screenshot (or preview_console for errors only). In an app with PocketBase, check the schema with pb_collections and data with pb_records.
+5. See the result with preview_screenshot (or preview_console for errors only). In an app with PocketBase, check the schema with pb_collections and data with pb_records. In an app with SQLite, check the schema and data with db_query.
 6. When it works, app_promote publishes main to the live URL. app_rollback undoes a bad promote.
 
 apps_create and app_promote return a job_id at once. Call job_status with it until status is succeeded, failed or cancelled; each call waits up to wait_sec for the job to end. Other tools return a job_id only when they take longer than 40 seconds. job_cancel stops a create or a promote you started.
@@ -55,7 +55,7 @@ Hints: read-only.
 
 **Create app**
 
-Create a new web app from a template. static: Vite + TypeScript frontend only, with no backend and no server-side storage: for games, tools and pages that need no accounts and share no data between users or devices. web-pocketbase: Vite + TypeScript frontend, and PocketBase for accounts, database, files and realtime. Returns a job_id at once; setting the app up takes up to a few minutes. Call job_status until the job has succeeded, then app_connect to clone the app. If it fails, the app is removed again and the name is free.
+Create a new web app from a template. node-sqlite: Vite + TypeScript frontend, and a small Hono server on Node.js with a SQLite database (node:sqlite): for custom server code and SQL. It has no built-in accounts, file storage or realtime. static: Vite + TypeScript frontend only, with no backend and no server-side storage: for games, tools and pages that need no accounts and share no data between users or devices. web-pocketbase: Vite + TypeScript frontend, and PocketBase for accounts, database, files and realtime. Returns a job_id at once; setting the app up takes up to a few minutes. Call job_status until the job has succeeded, then app_connect to clone the app. If it fails, the app is removed again and the name is free.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -245,7 +245,7 @@ Hints: read-only.
 
 **App logs**
 
-Recent log lines from the app's container, oldest first, as `[time source] text` (`source!` marks stderr). Use after app_sync_status reports a failure, or when the preview misbehaves. Sources: vite (dev server and build errors), caddy, job (sync/build/backup output), agent, and the backend's processes if the app has a backend: pocketbase (API and migration errors) covers pocketbase-preview and pocketbase-live. app_status lists the processes.
+Recent log lines from the app's container, oldest first, as `[time source] text` (`source!` marks stderr). Use after app_sync_status reports a failure, or when the preview misbehaves. Sources: vite (dev server and build errors), caddy, job (sync/build/backup output), agent, and the backend's processes if the app has a backend: pocketbase (API and migration errors) covers pocketbase-preview and pocketbase-live; server-preview and server-live are an app's own Node server. app_status lists the processes.
 
 Hints: read-only.
 
@@ -286,7 +286,7 @@ Hints: read-only.
 
 **Restart app processes**
 
-Restart processes inside the app's container: vite (preview dev server), caddy, the backend's processes if the app has a backend (pocketbase-preview, pocketbase-live, or pocketbase for both), or all. Use when a process is stuck or crashed. PocketBase also applies pending migrations when it restarts. Returns their states once they are up (or crashed), or a job_id for job_status if that takes longer than 40 seconds.
+Restart processes inside the app's container: vite (preview dev server), caddy, the backend's processes if the app has a backend (pocketbase-preview, pocketbase-live, or pocketbase for both; server-preview, server-live), or all. Use when a process is stuck or crashed. The backend also applies pending migrations when it restarts. Returns their states once they are up (or crashed), or a job_id for job_status if that takes longer than 40 seconds.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -334,3 +334,19 @@ Hints: destructive, open world.
 | `command` | string | yes |  |  |
 | `cwd` | string |  | `"/app/src"` |  |
 | `timeout_sec` | integer |  | `60` | The command is killed after this many seconds. |
+
+## Other
+
+### `db_query`
+
+**Query SQLite**
+
+Run one read-only SQL statement on the SQLite database of an app with a Node server (template node-sqlite), on preview or live. Returns { columns, rows, truncated } with at most 100 rows; long values are cut. Writes, ATTACH and a second statement are refused, and a query is stopped after 5 seconds. SELECT name, sql FROM sqlite_schema shows the schema. To change data or schema, use the app itself or a migration.
+
+Hints: read-only.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `app` | string | yes |  | App name, as returned by apps_list or apps_create. |
+| `target` | `"preview"` \| `"live"` |  | `"preview"` | preview: what your last push runs on. live: the promoted app's data. |
+| `sql` | string | yes |  | One SELECT, WITH … SELECT, EXPLAIN or a reading PRAGMA such as table_info. |

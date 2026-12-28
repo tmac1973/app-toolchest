@@ -9,17 +9,17 @@ import { HttpError, parse } from "../http-error.js";
 import { JobFailed, type JobContext } from "../jobs.js";
 import type { LogStore } from "../logs.js";
 import { runCommand } from "../run.js";
-import { ManagedProcess, processOptions } from "../supervisor.js";
+import { processOptions, type ManagedProcess } from "../supervisor.js";
 import { clearDir, LiveSwap, moveEntries, servedCommit } from "./live-swap.js";
 import { PocketBaseClient } from "./pocketbase-client.js";
 import { migrationStatus, recordApplied } from "./pocketbase-migrations.js";
+import { ServerProcess } from "./server-process.js";
 import { backupName, type BackendDriver } from "./types.js";
 
 /** Where PocketBase keeps its backups, inside its data directory. */
 const BACKUPS = "backups";
 const COPY_REASON = "copy-to-preview";
 const CODE_DIRS = ["pb_migrations", "pb_hooks"];
-const FAILURE_LOG_LINES = 40;
 
 interface Side {
   data: string;
@@ -54,38 +54,42 @@ export function loadPocketBaseConfig(env: NodeJS.ProcessEnv): PocketBaseConfig {
   };
 }
 
-/** One PocketBase process on its own data. It applies pending migrations whenever it starts. */
-class Instance {
+/** One PocketBase process on its own data. */
+class Instance extends ServerProcess {
   readonly api: PocketBaseClient;
-  readonly proc: ManagedProcess;
-  /** Set while a job works on its data; nobody may start it then. */
-  busy: string | null = null;
 
   constructor(
-    readonly name: string,
+    name: string,
     readonly side: Side,
     /** Directory with pb_migrations and pb_hooks. */
     public code: string,
     private readonly pb: PocketBaseConfig,
     config: AgentConfig,
-    private readonly logs: LogStore,
-    flags: string[] = [],
+    logs: LogStore,
+    private readonly flags: string[] = [],
   ) {
+    super(name, "PocketBase", logs, pb.readyTimeoutMs, processOptions(config, logs));
     this.api = new PocketBaseClient(`http://${side.http}`, pb.superuserEmail, pb.superuserPassword);
-    const argv = () => [
-      pb.bin,
+  }
+
+  protected argv(): string[] {
+    return [
+      this.pb.bin,
       "serve",
       "--dir",
-      side.data,
+      this.side.data,
       "--migrationsDir",
       join(this.code, "pb_migrations"),
       "--hooksDir",
       join(this.code, "pb_hooks"),
       "--http",
-      side.http,
-      ...flags,
+      this.side.http,
+      ...this.flags,
     ];
-    this.proc = new ManagedProcess(name, argv, processOptions(config, logs));
+  }
+
+  healthy(): Promise<boolean> {
+    return this.api.healthy();
   }
 
   async upsertSuperuser(cwd: string): Promise<void> {
@@ -99,47 +103,10 @@ class Instance {
     if (exitCode !== 0) this.logs.append("agent", "stderr", `${this.name}: superuser upsert failed (exit ${exitCode})`);
   }
 
-  /** Start, wait until healthy, then record applied migrations. On failure its own output goes to the job's log. */
-  async start(ctx: JobContext | null, timeoutMs = this.pb.readyTimeoutMs): Promise<void> {
-    const since = Date.now();
-    this.proc.start();
-    try {
-      await this.waitHealthy(ctx, timeoutMs);
-    } catch (err) {
-      if (err instanceof JobFailed) {
-        const lines = this.logs.query({ source: this.name, since: since - 1, tail: FAILURE_LOG_LINES });
-        for (const l of lines) ctx?.log(`${this.name}: ${l.text}`, l.stream);
-      }
-      throw err;
-    }
+  /** Also records which migrations it applied. */
+  override async start(ctx: JobContext | null, timeoutMs?: number): Promise<void> {
+    await super.start(ctx, timeoutMs);
     await recordApplied(this.code, this.side.data);
-  }
-
-  /** Stops waiting at once if the process exits: the next attempt would end the same way. */
-  async waitHealthy(ctx: JobContext | null, timeoutMs: number): Promise<void> {
-    const { restarts } = this.proc.status();
-    const deadline = Date.now() + timeoutMs;
-    const hint = `check the ${this.name} logs (a bad migration is the usual cause)`;
-    while (Date.now() < deadline) {
-      ctx?.checkpoint();
-      const now = this.proc.status();
-      if (now.state === "crashed" || now.restarts !== restarts) {
-        throw new JobFailed(`PocketBase did not become healthy: it exited while starting; ${hint}`);
-      }
-      if (await this.api.healthy()) return;
-      await sleep(200);
-    }
-    throw new JobFailed(`PocketBase did not become healthy within ${timeoutMs} ms; ${hint}`);
-  }
-
-  /** Run `body` with nobody else allowed to restart this process. */
-  async exclusively<T>(what: string, body: () => Promise<T>): Promise<T> {
-    this.busy = what;
-    try {
-      return await body();
-    } finally {
-      this.busy = null;
-    }
   }
 }
 
@@ -238,7 +205,7 @@ export class PocketBaseDriver implements BackendDriver {
 
   // ---- releases ----
 
-  async packageRelease(commit: string, dir: string): Promise<void> {
+  async packageRelease(_ctx: JobContext, commit: string, dir: string): Promise<void> {
     const release = this.release(commit);
     await rm(release, { recursive: true, force: true });
     await mkdir(release, { recursive: true });
@@ -274,7 +241,7 @@ export class PocketBaseDriver implements BackendDriver {
       const askedAt = Date.now();
       await this.live.api.restoreBackup(name);
       await this.waitForRestart(askedAt);
-      await this.live.waitHealthy(null, this.pb.readyTimeoutMs);
+      await this.live.waitHealthy(null);
       await recordApplied(this.live.code, this.pb.live.data);
       ctx.log("PocketBase is back up");
     });

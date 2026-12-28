@@ -5,7 +5,7 @@
 
 App Toolchest is a self-hosted home for small web apps that your AI coding agent builds. You run it on your own Linux machine. Your agent (Claude Code, or any MCP client) creates an app, clones it, pushes code, checks the preview in a real headless browser and promotes it to a live URL, all through MCP tools and plain `git push`. Each app runs in its own rootless Podman container, so you never have to set up or babysit a dev environment.
 
-It comes with two opinionated templates. Both use **Vite + TypeScript** on the front and **Caddy** to serve the live build. `web-pocketbase` adds **PocketBase** for auth and data; `static` has no backend, for games and tools.
+It comes with three opinionated templates. All use **Vite + TypeScript** on the front and **Caddy** to serve the live build. `web-pocketbase` adds **PocketBase** for auth and data; `node-sqlite` has a small Node server of your own with a SQLite database; `static` has no backend, for games and tools.
 
 ## What you get
 
@@ -46,7 +46,7 @@ The full documentation is at **<https://tmac1973.github.io/app-toolchest/>**. Th
 - [LAN access](docs/lan-access.md): reaching the UI and apps from other devices
 - [Configuration](docs/configuration.md): every setting
 - [Trust model](docs/trust-model.md): what a connected agent can do, and what the container does and does not protect
-- [The web-pocketbase template](docs/templates/web-pocketbase.md) and [the static template](docs/templates/static.md): what's in an app
+- The templates [web-pocketbase](docs/templates/web-pocketbase.md), [static](docs/templates/static.md) and [node-sqlite](docs/templates/node-sqlite.md): what's in an app
 - [MCP tools](docs/reference/mcp-tools.md): every tool, generated from the server
 - [Architecture](docs/architecture.md): how the pieces fit together
 - [Development](docs/development.md): tests, CI, and how the docs are kept current

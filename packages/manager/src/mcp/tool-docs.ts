@@ -104,7 +104,7 @@ export function renderToolReference(tools: Tool[]): string {
     "Clients receive these instructions when they connect:",
     "",
     "```text",
-    serverInstructions({ exec: true, pocketbase: true }),
+    serverInstructions({ exec: true, pocketbase: true, sqlite: true }),
     "```",
     "",
   ];

@@ -72,7 +72,7 @@ describe("TemplateRegistry", () => {
   it("loads web-pocketbase and rejects unknown ids", () => {
     const registry = new TemplateRegistry();
     const t = registry.get("web-pocketbase");
-    expect(t).toMatchObject({ version: "2.0.0", image: "localhost/toolchest/web-pocketbase:2.0.0" });
+    expect(t).toMatchObject({ version: "2.1.0", image: "localhost/toolchest/web-pocketbase:2.1.0" });
     expect(registry.list().map((x) => x.id)).toContain("web-pocketbase");
     expect(() => registry.get("nope")).toThrow(/Unknown template "nope"/);
   });

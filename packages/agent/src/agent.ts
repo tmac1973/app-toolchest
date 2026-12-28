@@ -186,7 +186,7 @@ export class Agent {
       await rm(tmp, { recursive: true, force: true });
       await cp(dist, tmp, { recursive: true });
       ctx.checkpoint();
-      await this.backend.packageRelease(commit, dir);
+      await this.backend.packageRelease(ctx, commit, dir);
       await rm(join(releases, commit), { recursive: true, force: true });
       await rename(tmp, join(releases, commit));
     } finally {

@@ -164,6 +164,7 @@ describe("the container follows the template", () => {
   it.each([
     ["web-pocketbase", true],
     ["static", false],
+    ["node-sqlite", false],
   ])("%s", async (id, pocketbase) => {
     const { templates } = deps;
     let made!: ContainerSpec;
