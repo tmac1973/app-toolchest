@@ -1,12 +1,16 @@
 /**
  * Global setup for the `podman` test project. Fails fast, with a message
  * that says how to fix it, when the rootless Podman API socket or the host
- * tools that integration tests need are missing.
+ * tools that integration tests need are missing. Then builds the template
+ * image once, so test files that start together don't all build it.
  */
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { Agent, request } from "undici";
+import { loadConfig } from "../packages/manager/src/config.js";
+import { createRuntime } from "../packages/manager/src/runtime/index.js";
+import { ensureImage, TemplateRegistry } from "../packages/manager/src/templates/registry.js";
 
 const run = promisify(execFile);
 
@@ -50,4 +54,10 @@ export default async function setup(): Promise<void> {
     ["version"],
     "Put Caddy 2.7+ on PATH, for example the pinned one: scripts/fetch-caddy.sh ~/.local/bin. Podman-lane tests start their own Caddy.",
   );
+  const runtime = createRuntime(loadConfig({ env: process.env, configFile: "/nonexistent.toml" }));
+  try {
+    for (const template of new TemplateRegistry().list()) await ensureImage(runtime, template);
+  } finally {
+    await runtime.close();
+  }
 }

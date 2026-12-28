@@ -36,6 +36,17 @@ export async function freePort(): Promise<number> {
   });
 }
 
+/**
+ * App ports for this test file. Files run in parallel with separate DBs, so
+ * each needs its own block or two stacks hand out the same port. Workers that
+ * run together have nearby pids. The blocks stay below the kernel's ephemeral
+ * range (32768 and up), where any outgoing connection could hold a port.
+ */
+export function testPortRange(): string {
+  const block = 20000 + (process.pid % 120) * 100;
+  return `${block}-${block + 99}`;
+}
+
 export async function waitFor(what: string, fn: () => Promise<boolean> | boolean, timeoutMs = 30_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -49,11 +60,8 @@ export type TestDeps = Deps & { locks: AppLocks; runtime: ReturnType<typeof crea
 
 /** The manager's object graph over an in-memory DB. Nothing touches Podman or Caddy until used. */
 export function makeDeps(env: Record<string, string> = {}): TestDeps {
-  // Test files run in parallel with separate DBs: give each its own port block so
-  // two stacks never hand out the same app port.
-  const block = 42000 + Math.floor(Math.random() * 200) * 100;
   const config = loadConfig({
-    env: { TC_PORT_RANGE: `${block}-${block + 99}`, ...process.env, ...env },
+    env: { TC_PORT_RANGE: testPortRange(), ...process.env, ...env },
     home: "/home/test",
     configFile: "/nonexistent.toml",
   });

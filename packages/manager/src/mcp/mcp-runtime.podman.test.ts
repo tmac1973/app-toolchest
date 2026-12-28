@@ -107,7 +107,7 @@ beforeAll(async () => {
     }),
   );
   const created = await call("apps_create", { name: NAME });
-  expect(await finish(created.json)).toMatchObject({ status: "succeeded", result: { name: NAME, status: "running" } });
+  expect(await finish(created.json)).toMatchObject({ error: null, status: "succeeded", result: { name: NAME, status: "running" } });
   const conn = (await call("app_connect", { app: NAME })).json as { clone_command: string };
   await run("sh", ["-c", conn.clone_command], { cwd: root, env: gitEnv() });
   work = join(root, NAME);
