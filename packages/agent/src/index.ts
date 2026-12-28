@@ -12,7 +12,7 @@ export async function main(): Promise<void> {
   const config = loadAgentConfig();
   const logs = new LogStore(5000, config.echo ? echoToStdout : null);
   const template = loadTemplate();
-  const agent = new Agent(config, logs, createBackend(template.backend, config, logs, process.env));
+  const agent = new Agent(config, logs, createBackend(template.backend, config, logs, process.env), template);
   const names = agent.processes().map((p) => p.name);
   if (names.toSorted().join() !== template.processes.toSorted().join()) {
     throw new Error(`template.json names the processes ${template.processes.join(", ")}, but this agent runs ${names.join(", ")}`);

@@ -54,7 +54,7 @@ function cell(text: string): string {
 }
 
 const GROUPS: { title: string; match: (name: string) => boolean }[] = [
-  { title: "Apps", match: (n) => n.startsWith("apps_") || ["app_connect", "app_status", "templates_list"].includes(n) },
+  { title: "Apps", match: (n) => n.startsWith("apps_") || ["app_connect", "app_status", "templates_list", "template_guide"].includes(n) },
   { title: "Jobs", match: (n) => n.startsWith("job_") },
   { title: "Preview", match: (n) => n.startsWith("preview_") },
   { title: "PocketBase", match: (n) => n.startsWith("pb_") },

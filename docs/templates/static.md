@@ -1,6 +1,6 @@
 # The static template
 
-`static` 1.0.0 is for apps that need no server of their own: games, calculators, converters, visualisations, landing pages. It is the same Vite + TypeScript setup as [`web-pocketbase`](./web-pocketbase) without the backend, so it starts faster and uses less memory.
+`static` 1.1.0 is for apps that need no server of their own: games, calculators, converters, visualisations, landing pages. It is the same Vite + TypeScript setup as [`web-pocketbase`](./web-pocketbase) without the backend, so it starts faster and uses less memory.
 
 Pick it on the **New app** form, or ask your agent for it:
 
@@ -47,6 +47,7 @@ New versions of the template reach existing apps only when you [upgrade them](./
 
 | Version | Changes |
 | --- | --- |
+| 1.1.0 | Pushes are checked first: one that lacks a required file or script fails with a list of what is missing, and so does one whose preview can't be reached. `package-lock.json` is now required on preview too, as it always was for a promote. New apps can start [empty](../import-a-project). |
 | 1.0.0 | First release. |
 
 ## Resources

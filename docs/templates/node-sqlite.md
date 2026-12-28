@@ -1,6 +1,6 @@
 # The node-sqlite template
 
-`node-sqlite` 1.0.0 is for apps that need server code of their own: a custom API, calculations that belong on the server, calls to other services, or plain SQL. The frontend is the same Vite + TypeScript as in the other templates. Behind it runs a small [Hono](https://hono.dev) server on Node.js, with a SQLite database through Node's built-in `node:sqlite`.
+`node-sqlite` 1.1.0 is for apps that need server code of their own: a custom API, calculations that belong on the server, calls to other services, or plain SQL. The frontend is the same Vite + TypeScript as in the other templates. Behind it runs a small [Hono](https://hono.dev) server on Node.js, with a SQLite database through Node's built-in `node:sqlite`.
 
 There are no built-in accounts, no file API and no realtime. If your app is mostly users and their records, [`web-pocketbase`](./web-pocketbase) gives you all of that without writing it. If it stores nothing on the server, use [`static`](./static).
 
@@ -86,6 +86,7 @@ New versions of the template reach existing apps only when you [upgrade them](./
 
 | Version | Changes |
 | --- | --- |
+| 1.1.0 | Pushes are checked first: one that lacks a required file or script fails with a list of what is missing, and so does one whose preview can't be reached. `package-lock.json` is now required on preview too, as it always was for a promote. New apps can start [empty](../import-a-project). |
 | 1.0.0 | First release. |
 
 ## Resources

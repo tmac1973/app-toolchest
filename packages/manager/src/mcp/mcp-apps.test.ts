@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Server } from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { like } from "drizzle-orm";
 import { auditLog } from "../db/schema.js";
 import { gitAuthorized } from "../git/auth.js";
@@ -159,7 +161,7 @@ describe("MCP server", () => {
       templates: [
         { id: "node-sqlite", backend: "sqlite" },
         { id: "static", backend: "none" },
-        { id: "web-pocketbase", title: "Web app with PocketBase", supports_empty: false },
+        { id: "web-pocketbase", title: "Web app with PocketBase", supports_empty: true },
       ],
     });
     await client.close();
@@ -183,6 +185,37 @@ describe("MCP server", () => {
     await client.close();
   });
 
+  it("app_connect for an empty app explains the first push instead of cloning", async () => {
+    vi.spyOn(deps.repos, "isEmpty").mockResolvedValueOnce(true);
+    const { accessToken } = await issueTestToken(deps, { apps: ["alpha"] });
+    const client = await connect(accessToken);
+    const { json } = await call(client, "app_connect", { app: "alpha" });
+    expect(json).not.toHaveProperty("clone_command");
+    expect(json.add_remote_command).toMatch(/^git remote add toolchest http/);
+    expect((json.notes as string[])[0]).toContain('template_guide with template "web-pocketbase"');
+    await client.close();
+  });
+
+  it("template_guide returns the checklist and the template's AGENTS.md", async () => {
+    const { accessToken } = await issueTestToken(deps, { apps: [] });
+    const client = await connect(accessToken);
+    const tools = new Set((await client.listTools()).tools.map((t) => t.name));
+    for (const { id, contract } of deps.templates.list()) {
+      const { text } = await call(client, "template_guide", { template: id });
+      expect(text).toContain(`# Bringing an existing project to the ${id} template`);
+      expect(text.indexOf("# Working on this app")).toBeGreaterThan(text.indexOf("## Required files"));
+      const adapt = readFileSync(deps.templates.get(id).adaptFile, "utf8");
+      for (const name of [...contract.files, ...contract.scripts]) expect(adapt).toContain(`\`${name}\``);
+      // pb_* tools are only listed for connections that can use them.
+      const mentioned = [...adapt.matchAll(/`((?:app|apps|job|preview|templates|template)_[a-z_]+)`/g)].map((m) => m[1]!);
+      expect(mentioned.filter((n) => !tools.has(n))).toEqual([]);
+    }
+    const db = readFileSync(join(deps.templates.get("node-sqlite").starterDir, "server", "db.ts"), "utf8");
+    expect(readFileSync(deps.templates.get("node-sqlite").adaptFile, "utf8")).toContain(db.trim());
+    expect((await call(client, "template_guide", { template: "nope" })).text).toContain("Unknown template");
+    await client.close();
+  });
+
   it("serves AGENTS.md resources and hides ungranted apps", async () => {
     const { accessToken } = await issueTestToken(deps, { apps: ["alpha"] });
     const client = await connect(accessToken);
@@ -193,6 +226,8 @@ describe("MCP server", () => {
     expect(resources.some((r) => r.uri.includes("/beta/"))).toBe(false);
     const tpl = await client.readResource({ uri: "toolchest://templates/web-pocketbase/AGENTS.md" });
     expect((tpl.contents[0] as { text: string }).text).toContain("# Working on this app");
+    // Nothing was pushed to it yet, so it gets the starter's.
+    expect(await client.readResource({ uri: "toolchest://apps/alpha/AGENTS.md" })).toMatchObject({ contents: [{ text: (tpl.contents[0] as { text: string }).text }] });
     await expect(client.readResource({ uri: "toolchest://apps/beta/AGENTS.md" })).rejects.toThrow(/Forbidden/);
     await client.close();
   });

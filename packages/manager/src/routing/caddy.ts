@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Config } from "../config.js";
 import { listenAddress } from "../config.js";
 
@@ -5,6 +6,8 @@ import { listenAddress } from "../config.js";
 const SERVER = "main";
 const ROUTES_PATH = `/config/apps/http/servers/${SERVER}/routes`;
 const ID_PREFIX = "tc-";
+/** Waits before a change that lost its connection to Caddy is made again. */
+const RETRY_MS = [50, 250];
 const MANAGER_LAN_ID = "tc-manager-lan";
 
 export class CaddyError extends Error {
@@ -74,6 +77,8 @@ http://localhost:${c.caddyPort} {
 /** Client for the host Caddy's admin API. */
 export class CaddyAdmin {
   private readonly base: string;
+  /** Settles when the last change has been made. */
+  private changes: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly config: Pick<Config, "caddyAdmin" | "appDomain" | "lanHost" | "listen">) {
     this.base = config.caddyAdmin;
@@ -129,13 +134,41 @@ export class CaddyAdmin {
   }
 
   /** Replace (or add) a route; new routes go first so they match before the catch-all 404. */
-  async upsertRoute(route: Route): Promise<void> {
-    await this.removeRoute(route["@id"]);
-    await this.request("PUT", `${ROUTES_PATH}/0`, route);
+  upsertRoute(route: Route): Promise<void> {
+    return this.change(async () => {
+      await this.deleteId(route["@id"]);
+      await this.request("PUT", `${ROUTES_PATH}/0`, route);
+    });
   }
 
-  async removeRoute(id: string): Promise<void> {
+  removeRoute(id: string): Promise<void> {
+    return this.change(() => this.deleteId(id));
+  }
+
+  private async deleteId(id: string): Promise<void> {
     await this.request("DELETE", `/id/${encodeURIComponent(id)}`, undefined, [404]);
+  }
+
+  /**
+   * One change at a time: Caddy replaces its admin server after each, which
+   * cuts off other requests. `make` runs again if it lost its connection, so
+   * it must be safe to repeat.
+   */
+  private change(make: () => Promise<void>): Promise<void> {
+    const run = async () => {
+      for (const delay of RETRY_MS) {
+        try {
+          return await make();
+        } catch (err) {
+          if (!(err instanceof CaddyError) || err.status !== 0) throw err;
+          await sleep(delay);
+        }
+      }
+      return make();
+    };
+    const result = this.changes.then(run);
+    this.changes = result.catch(() => {});
+    return result;
   }
 
   private async request(method: string, path: string, body?: unknown, allow: number[] = []): Promise<unknown> {

@@ -41,7 +41,7 @@ describe("backend sqlite", { timeout: 30_000 }, () => {
       TC_NODE_BIN: process.execPath,
       TC_SERVER_READY_TIMEOUT_MS: "5000",
     });
-    return new Agent(env.config, env.logs, new SqliteDriver(env.config, o, env.logs));
+    return new Agent(env.config, env.logs, new SqliteDriver(env.config, o, env.logs), env.template);
   };
   const write = (dir: string, files: Record<string, string>) => {
     for (const [name, content] of Object.entries(files)) {
@@ -94,6 +94,17 @@ describe("backend sqlite", { timeout: 30_000 }, () => {
     expect((await agent.status()).processes.find((p) => p.name === "server-live")).toMatchObject({ wanted: false });
     await expect(agent.backend.query!({ target: "live", sql: "select 1" })).rejects.toThrow(/no live database yet/);
     expect(await agent.backend.query!({ target: "preview", sql: "select name from _migrations" })).toMatchObject({ rows: [{ name: "0001_init.sql" }] });
+  });
+
+  it("is ready without code, and a restart starts nothing", async () => {
+    await agent.shutdown();
+    rmSync(env.config.srcDir, { recursive: true });
+    mkdirSync(env.config.srcDir);
+    agent = makeAgent();
+    await agent.boot();
+    await waitFor(async () => (await agent.status()).ready === true);
+    await agent.restart("all");
+    expect((await agent.status()).processes.filter((p) => p.wanted).map((p) => p.name)).toEqual(["caddy"]);
   });
 
   it("a sync restarts the server only if its code changed, and fails when it does not start", async () => {

@@ -19,7 +19,7 @@ export function serverInstructions(has: { exec: boolean; pocketbase: boolean; sq
   return `App Toolchest hosts web apps in containers. Each app is made from a template, which sets its stack: a frontend and, in some templates, a backend with data. You write code in a local git clone; App Toolchest builds, runs and serves it.
 
 Workflow:
-1. apps_list to see apps you can use, or apps_create to make a new one (templates_list shows the choices).
+1. apps_list to see apps you can use, or apps_create to make a new one (templates_list shows the choices). For a project that already exists, pass empty: true and follow template_guide before the first push.
 2. app_connect to get a clone command; clone, then read AGENTS.md in the clone (also available as a resource). It explains the app's stack and rules.
 3. Edit locally, commit, and \`git push toolchest main\`. Each push updates the app's preview URL.
 4. After every push, call app_sync_status until state is "synced" (or read the failure and fix it). app_logs has details.

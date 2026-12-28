@@ -12,6 +12,7 @@ const valid = {
   image: "localhost/x:1.0.0",
   ports: { preview: 5173, live: 8080, agent: 7070 },
   mounts: { src: "/app/src", live: "/app/live", build: "/app/build", pb_data: "/app/pb_data", pb_data_preview: "/app/pb_data_preview" },
+  contract: { files: ["package.json"], scripts: ["dev", "build"] },
   resources: { memoryMb: 512, cpus: 1 },
 };
 const plainMounts = { ...valid.mounts, pb_data: undefined, pb_data_preview: undefined };
@@ -43,6 +44,9 @@ describe("TemplateManifest", () => {
     ["the same process twice", { processes: ["vite", "vite", "caddy"] }, "processes"],
     ["no vite", { processes: ["pocketbase", "caddy"] }, "processes"],
     ["an unknown mount", { mounts: { ...valid.mounts, etc: "/etc" } }, "mounts"],
+    ["a contract without package.json", { contract: { files: [], scripts: ["dev", "build"] } }, "contract"],
+    ["a contract without a build script", { contract: { files: ["package.json"], scripts: ["dev"] } }, "contract"],
+    ["a contract file outside the repository", { contract: { files: ["package.json", "../x"], scripts: ["dev", "build"] } }, "contract.files.1"],
     ["a missing required mount", { mounts: { ...valid.mounts, build: undefined } }, "mounts.build"],
     ["a PocketBase template without its data", { mounts: plainMounts }, "mounts"],
     ["a PocketBase template without separate preview data", { mounts: { ...valid.mounts, pb_data_preview: undefined } }, "mounts"],

@@ -111,6 +111,40 @@ describe("CaddyAdmin", () => {
     expect(JSON.stringify(lan)).toContain("127.0.0.1:7700");
   });
 
+  it("makes one change at a time, and repeats one that lost its connection", async () => {
+    let open = 0;
+    let most = 0;
+    let requests = 0;
+    const ids = new Set<string>();
+    const server = createServer((req, res) => {
+      let body = "";
+      req.on("data", (c: Buffer) => (body += c.toString()));
+      req.on("end", () => {
+        most = Math.max(most, ++open);
+        // Every third change is made, but the answer gets lost.
+        const lost = ++requests % 3 === 0;
+        const id = req.method === "DELETE" ? req.url!.slice("/id/".length) : (JSON.parse(body) as { "@id": string })["@id"];
+        const status = req.method === "DELETE" ? (ids.delete(id) ? 200 : 404) : ids.has(id) ? 400 : 200;
+        if (req.method === "PUT") ids.add(id);
+        setTimeout(() => {
+          open--;
+          if (lost) req.socket.destroy();
+          else res.writeHead(status).end();
+        }, 2);
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const caddy = new CaddyAdmin(cfg({ TC_CADDY_ADMIN: url }));
+    try {
+      await Promise.all(["one", "two", "six"].map((name) => caddy.upsertAppRoutes({ name, previewPort: 1, livePort: 2 })));
+      expect(most).toBe(1);
+      expect([...ids].sort()).toEqual(["one", "six", "two"].flatMap((n) => [`tc-${n}-live`, `tc-${n}-preview`]));
+    } finally {
+      server.close();
+    }
+  });
+
   it("explains how to start Caddy when the admin API is down", async () => {
     const caddy = new CaddyAdmin(cfg({ TC_CADDY_ADMIN: "http://127.0.0.1:1" }));
     await expect(caddy.routeIds()).rejects.toThrow(/caddy run --config deploy\/Caddyfile.host/);

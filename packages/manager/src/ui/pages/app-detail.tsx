@@ -220,8 +220,8 @@ function GitCard({ app, csrf, git }: { app: AppView; csrf: string; git: GitSecti
             <strong>New token.</strong> Copy it now; it is not shown again.
           </p>
           <pre>{git.newToken}</pre>
-          <p class="muted">Clone with:</p>
-          <pre>{`git clone ${git.cloneUrl.replace("://", `://toolchest:${git.newToken}@`)}`}</pre>
+          <p class="muted">{app.previewCommit ? "Clone with:" : "In your project, run:"}</p>
+          <pre>{`git ${app.previewCommit ? "clone" : "remote add toolchest"} ${git.cloneUrl.replace("://", `://toolchest:${git.newToken}@`)}`}</pre>
         </div>
       )}
 
@@ -266,6 +266,7 @@ function GitCard({ app, csrf, git }: { app: AppView; csrf: string; git: GitSecti
       </form>
 
       <h3>Recent commits on main</h3>
+      {git.commits.length === 0 && <p class="muted">No commits yet.</p>}
       <ul class="commits">
         {git.commits.map((c) => (
           <li>
@@ -318,7 +319,9 @@ function LiveCard({ app, csrf, git, live }: { app: AppView; csrf: string; git: G
           <span class="muted">Nothing promoted yet. The live URL answers "Not promoted yet".</span>
         )}
       </p>
-      {running ? (
+      {running && git.commits.length === 0 ? (
+        <p class="muted">Push some code first, then you can promote it.</p>
+      ) : running ? (
         <form method="post" action={`/apps/${app.name}/promote`} class="inline-row">
           <input type="hidden" name="_csrf" value={csrf} />
           <select name="ref" aria-label="Commit to promote">
@@ -491,6 +494,23 @@ function PreviewDataCard({ app, csrf }: { app: AppView; csrf: string }) {
   );
 }
 
+/** For an app that was created empty, until the first push. */
+function FirstPushCard({ app }: { app: AppView }) {
+  return (
+    <section class="card">
+      <h2>Waiting for the first push</h2>
+      <p>
+        This app has no code yet, so the preview doesn't answer. Ask your coding agent to bring your project over: it reads{" "}
+        <code>template_guide</code>, changes what the <code>{app.template}</code> template needs, and pushes.
+      </p>
+      <p class="muted">
+        To do it yourself, create a personal token under Git, add the remote it shows you to your project, and run{" "}
+        <code>git push toolchest HEAD:main</code>.
+      </p>
+    </section>
+  );
+}
+
 function UpgradeCard({ app, csrf }: { app: AppView; csrf: string }) {
   return (
     <section class="card">
@@ -602,6 +622,7 @@ export function AppDetailPage({
         )}
       </section>
 
+      {!busy && !app.previewCommit && <FirstPushCard app={app} />}
       {app.updateTo && (app.status === "running" || app.status === "stopped") && <UpgradeCard app={app} csrf={csrf} />}
       {git && live && !busy && <LiveCard app={app} csrf={csrf} git={git} live={live} />}
       {git && !busy && <GitCard app={app} csrf={csrf} git={git} />}

@@ -88,11 +88,13 @@ export class PodmanClient {
         socket.destroy();
         reject(new RuntimeError(0, `Podman hijack failed: ${err.message}`, { cause: err }));
       };
-      const onData = (chunk: Buffer) => {
-        head = Buffer.concat([head, chunk]);
+      // Not "data": that lets the stream flow, and what arrives with the
+      // headers would be gone before the caller listens.
+      const onReadable = () => {
+        for (let chunk: Buffer | null; (chunk = socket.read() as Buffer | null); ) head = Buffer.concat([head, chunk]);
         const end = head.indexOf("\r\n\r\n");
         if (end === -1) return;
-        socket.off("data", onData);
+        socket.off("readable", onReadable);
         socket.off("error", onError);
         const statusLine = head.subarray(0, head.indexOf("\r\n")).toString();
         const status = Number(statusLine.split(" ")[1]);
@@ -108,7 +110,7 @@ export class PodmanClient {
       };
 
       socket.on("error", onError);
-      socket.on("data", onData);
+      socket.on("readable", onReadable);
       socket.once("connect", () => {
         socket.write(
           `POST ${API_BASE}${path} HTTP/1.1\r\n` +

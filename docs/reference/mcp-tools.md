@@ -2,7 +2,7 @@
 
 # MCP tools
 
-App Toolchest's MCP server has 24 tools. A connection sees all of them, with two exceptions: the `pb_*` tools appear only if it was granted an app that uses PocketBase or may create apps, and `app_exec` is missing if the owner has switched shell access off (`allowExec = false`). Tools that take an `app` only work for apps the connection was granted, and `apps_create` needs the **Create apps** grant.
+App Toolchest's MCP server has 25 tools. A connection sees all of them, with two exceptions: the `pb_*` tools appear only if it was granted an app that uses PocketBase or may create apps, and `app_exec` is missing if the owner has switched shell access off (`allowExec = false`). Tools that take an `app` only work for apps the connection was granted, and `apps_create` needs the **Create apps** grant.
 
 ## Server instructions
 
@@ -12,7 +12,7 @@ Clients receive these instructions when they connect:
 App Toolchest hosts web apps in containers. Each app is made from a template, which sets its stack: a frontend and, in some templates, a backend with data. You write code in a local git clone; App Toolchest builds, runs and serves it.
 
 Workflow:
-1. apps_list to see apps you can use, or apps_create to make a new one (templates_list shows the choices).
+1. apps_list to see apps you can use, or apps_create to make a new one (templates_list shows the choices). For a project that already exists, pass empty: true and follow template_guide before the first push.
 2. app_connect to get a clone command; clone, then read AGENTS.md in the clone (also available as a resource). It explains the app's stack and rules.
 3. Edit locally, commit, and `git push toolchest main`. Each push updates the app's preview URL.
 4. After every push, call app_sync_status until state is "synced" (or read the failure and fix it). app_logs has details.
@@ -32,7 +32,7 @@ Tools that take an "app" only work for apps this connection was granted.
 
 **Connect to app repo**
 
-Get a git URL and token for an app's repository, plus the exact command to clone it. Pushing to main updates the preview. Call once per working copy.
+Get a git URL and token for an app's repository, plus the exact command to clone it, or, for an app that is still empty, to add it as a remote to your project. Pushing to main updates the preview. Call once per working copy.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -55,12 +55,13 @@ Hints: read-only.
 
 **Create app**
 
-Create a new web app from a template. node-sqlite: Vite + TypeScript frontend, and a small Hono server on Node.js with a SQLite database (node:sqlite): for custom server code and SQL. It has no built-in accounts, file storage or realtime. static: Vite + TypeScript frontend only, with no backend and no server-side storage: for games, tools and pages that need no accounts and share no data between users or devices. web-pocketbase: Vite + TypeScript frontend, and PocketBase for accounts, database, files and realtime. Returns a job_id at once; setting the app up takes up to a few minutes. Call job_status until the job has succeeded, then app_connect to clone the app. If it fails, the app is removed again and the name is free.
+Create a new web app from a template. node-sqlite: Vite + TypeScript frontend, and a small Hono server on Node.js with a SQLite database (node:sqlite): for custom server code and SQL. It has no built-in accounts, file storage or realtime. static: Vite + TypeScript frontend only, with no backend and no server-side storage: for games, tools and pages that need no accounts and share no data between users or devices. web-pocketbase: Vite + TypeScript frontend, and PocketBase for accounts, database, files and realtime. Returns a job_id at once; setting the app up takes up to a few minutes. Call job_status until the job has succeeded, then app_connect to clone the app. If it fails, the app is removed again and the name is free. To bring an existing project with its git history, pass empty: true and read template_guide.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `name` | string | yes |  | 3–32 chars: lowercase letters, digits and dashes, starting with a letter. Used in the URL, e.g. my-game. |
 | `template` | string |  | `"web-pocketbase"` | Template id from templates_list. |
+| `empty` | boolean |  | `false` | Create the app without starter code, so the first push can bring an existing project with any history. |
 
 ### `apps_list`
 
@@ -72,11 +73,23 @@ Hints: read-only.
 
 No arguments.
 
+### `template_guide`
+
+**Guide for existing projects**
+
+How to change an existing project so that it runs on a template: a checklist, followed by the template's AGENTS.md with its stack and rules. Read it before the first push to an app created with empty: true.
+
+Hints: read-only.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `template` | string | yes |  | Template id from templates_list. |
+
 ### `templates_list`
 
 **List templates**
 
-The templates apps_create can use, with the stack of each and its backend: what stores the app's data, or none.
+The templates apps_create can use, with the stack of each and its backend: what stores the app's data, or none. supports_empty true means that apps_create can make an app without starter code from it, for an existing project.
 
 Hints: read-only.
 
@@ -310,7 +323,7 @@ Hints: destructive.
 
 **Push and sync status**
 
-Call after every `git push toolchest main`. Shows whether the pushed commit reached the preview: the commit at the head of main, the commit checked out for the preview, the commit the container last synced, and the current and last job with exit code and log tail (npm ci and migration errors show here). `state` is synced, syncing or failed.
+Call after every `git push toolchest main`. Shows whether the pushed commit reached the preview: the commit at the head of main, the commit checked out for the preview, the commit the container last synced, and the current and last job with exit code and log tail (npm ci and migration errors show here). `state` is synced, syncing, failed, or waiting_for_first_push for an app that was created empty.
 
 Hints: read-only.
 

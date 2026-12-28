@@ -13,6 +13,7 @@ export function AppsPage({
   error,
   name,
   template = DEFAULT_TEMPLATE,
+  empty = false,
 }: {
   apps: AppView[];
   templates: Template[];
@@ -21,6 +22,7 @@ export function AppsPage({
   name?: string | undefined;
   /** The template chosen in the form. */
   template?: string | undefined;
+  empty?: boolean;
 }) {
   return (
     <Layout title="Apps" logoutCsrf={csrf}>
@@ -102,6 +104,14 @@ export function AppsPage({
               </label>
             ))}
           </fieldset>
+          <label class="check">
+            <input type="checkbox" name="empty" value="yes" checked={empty} />
+            <span>
+              Start empty, for an existing project
+              <br />
+              <span class="muted small">Leaves out the starter code, so you can push a project with its git history.</span>
+            </span>
+          </label>
           <button type="submit">Create app</button>
         </form>
       </section>

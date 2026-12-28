@@ -11,7 +11,7 @@ It comes with three opinionated templates. All use **Vite + TypeScript** on the 
 
 - **A manager UI** at `http://localhost:8080` to create, start, stop and delete apps, promote and roll back, take and restore backups, and manage who can connect.
 - **An MCP server** with OAuth 2.1 and per-app grants. A connection only sees the apps you approve.
-- **A git remote per app.** Every push to `main` updates the app's preview at `http://<app>-preview.localhost:8080`.
+- **A git remote per app.** Every push to `main` updates the app's preview at `http://<app>-preview.localhost:8080`. You can also [bring a project you already have](docs/import-a-project.md), with its history.
 - **Preview and live.** `app_promote` backs up the data, builds the commit and switches `http://<app>.localhost:8080` only if the build passes. `app_rollback` puts the previous build back.
 - **Tools that let the agent see its work:** screenshots and console errors from headless Chromium, logs from every process, PocketBase schema and records.
 - **An escape hatch** (a web terminal and `app_exec`) for the rare case the typed tools don't cover. Both are audited, and you can switch them off.

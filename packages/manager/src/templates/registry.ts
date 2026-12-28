@@ -16,6 +16,8 @@ export interface Template extends TemplateManifest {
   dir: string;
   imageContextDir: string;
   starterDir: string;
+  /** The checklist for bringing an existing project. */
+  adaptFile: string;
 }
 
 export class TemplateRegistry {
@@ -41,8 +43,9 @@ export class TemplateRegistry {
         dir: tdir,
         imageContextDir: join(tdir, "image"),
         starterDir: join(tdir, "starter"),
+        adaptFile: join(tdir, "ADAPT.md"),
       };
-      for (const required of [join(template.imageContextDir, "Containerfile"), template.starterDir]) {
+      for (const required of [join(template.imageContextDir, "Containerfile"), template.starterDir, template.adaptFile]) {
         if (!existsSync(required)) throw new Error(`Template ${template.id} is missing ${required}`);
       }
       this.templates.set(template.id, template);

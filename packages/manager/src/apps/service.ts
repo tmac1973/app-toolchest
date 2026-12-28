@@ -167,11 +167,12 @@ export class AppService {
 
   /**
    * Set up a reserved app until it serves. On failure or cancel everything is
-   * removed again, so the name is free; the error carries the log tail.
+   * removed again, so the name is free; the error carries the log tail. An
+   * `empty` app has no code: its first push brings an existing project.
    */
-  async provision(name: string, actor: string, job: JobContext = NO_JOB): Promise<void> {
+  async provision(name: string, actor: string, job: JobContext = NO_JOB, empty = false): Promise<void> {
     try {
-      await this.setUp(name, job);
+      await this.setUp(name, job, empty);
     } catch (err) {
       const message = job.signal.aborted ? "Cancelled; the app was removed." : (err as Error).message;
       const logTail = await this.recentLogs(name);
@@ -217,6 +218,8 @@ export class AppService {
       if (!(await this.d.runtime.inspect(containerName(name)))) {
         throw new AppError(409, `The container for "${name}" is missing. Delete the app and create it again.`);
       }
+      // It may still run, and report the failure that a push has fixed since.
+      if (row.status === "error") await this.d.runtime.stop(containerName(name), 15);
       await this.d.runtime.start(containerName(name));
       await this.waitHealthy(name);
       await this.d.caddy.upsertAppRoutes(this.routed(row));
@@ -332,7 +335,8 @@ export class AppService {
   /**
    * Poll until the app really serves: the agent is ready with no job in
    * progress, the preview port answers HTTP, and so does the health route on
-   * the live port. A spawned process is not yet a listening one. Agents that
+   * the live port. Vite only counts if it is wanted: an app whose first push
+   * is still to come has none. A spawned process is not yet a listening one. Agents that
    * do not report `ready` all come from PocketBase images without that route.
    */
   async waitHealthy(
@@ -350,16 +354,17 @@ export class AppService {
       try {
         last = await agent.status();
         lastErr = null;
+        if (last.lastJob?.type === "sync" && last.lastJob.status !== "succeeded") {
+          throw new AppError(500, `Initial sync failed: ${last.lastJob.error ?? "unknown error"}`);
+        }
+        const vite = last.processes.find((p) => p.name === "vite");
         if (
           (last.ready ?? last.processes.every((p) => p.state === "running")) &&
           !last.currentJob &&
-          (await serves(`http://127.0.0.1:${row.previewPort}/`, (s) => s < 500)) &&
+          (vite?.wanted === false || (await serves(`http://127.0.0.1:${row.previewPort}/`, (s) => s < 500))) &&
           (await serves(`http://127.0.0.1:${row.livePort}${last.ready === undefined ? "/api/health" : "/_toolchest/health"}`, (s) => s === 200))
         ) {
           return last;
-        }
-        if (last.lastJob?.type === "sync" && last.lastJob.status !== "succeeded") {
-          throw new AppError(500, `Initial sync failed: ${last.lastJob.error ?? "unknown error"}`);
         }
       } catch (err) {
         if (err instanceof AppError) throw err;
@@ -399,7 +404,7 @@ export class AppService {
     this.d.db.update(apps).set({ status, statusDetail: detail }).where(eq(apps.name, name)).run();
   }
 
-  private async setUp(name: string, job: JobContext): Promise<void> {
+  private async setUp(name: string, job: JobContext, empty: boolean): Promise<void> {
     const row = this.mustRow(name);
     const template = this.d.templates.get(row.template);
     const paths = appPaths(this.d.config.dataDir, name);
@@ -408,13 +413,13 @@ export class AppService {
     job.step("repository");
     // No app row existed before reserve(), so any repo here is a leftover from a crash.
     this.d.repos.remove(name);
-    const seed = await this.d.repos.init(
-      name,
-      template.starterDir,
-      `chore: start from ${template.id} ${template.version}`,
-    );
-    await this.d.repos.checkout(name, seed, paths.src, previewIndexFile(this.d.config.dataDir, name));
-    this.setPreviewCommit(name, seed);
+    if (empty) {
+      await this.d.repos.initEmpty(name);
+    } else {
+      const seed = await this.d.repos.init(name, template.starterDir, `chore: start from ${template.id} ${template.version}`);
+      await this.d.repos.checkout(name, seed, paths.src, previewIndexFile(this.d.config.dataDir, name));
+      this.setPreviewCommit(name, seed);
+    }
 
     job.signal.throwIfAborted();
     job.step("image");
