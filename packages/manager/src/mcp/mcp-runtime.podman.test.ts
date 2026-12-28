@@ -48,7 +48,8 @@ async function commitAndPush(message: string): Promise<string> {
 
 type ToolResult = { isError?: boolean; content: { type: string; text: string }[] };
 async function call(name: string, args: Record<string, unknown> = {}) {
-  const res = (await client.callTool({ name, arguments: args }, undefined, LONG)) as ToolResult;
+  // The SDK's default limit of 60 s per call, like most clients.
+  const res = (await client.callTool({ name, arguments: args })) as ToolResult;
   const text = res.content[0]?.text ?? "";
   let json: Record<string, unknown> = {};
   try {
@@ -58,6 +59,20 @@ async function call(name: string, args: Record<string, unknown> = {}) {
   }
   if (res.isError) throw new Error(`${name} failed: ${text}`);
   return { text, json };
+}
+
+/** Poll job_status as an agent would, until the job has ended. */
+async function finish(started: Record<string, unknown>, until: (job: Record<string, unknown>) => boolean = () => false) {
+  expect(started.job_id).toBeTypeOf("string");
+  for (;;) {
+    const { json } = await call("job_status", { job_id: started.job_id });
+    if ((json.status !== "queued" && json.status !== "running") || until(json)) return json;
+  }
+}
+
+async function promote(): Promise<Record<string, unknown>> {
+  const job = await finish((await call("app_promote", { app: NAME })).json);
+  return job.result as Record<string, unknown>;
 }
 
 /** Poll app_sync_status until the push of `sha` is applied or has failed. */
@@ -92,7 +107,7 @@ beforeAll(async () => {
     }),
   );
   const created = await call("apps_create", { name: NAME });
-  expect(created.json.status).toBe("running");
+  expect(await finish(created.json)).toMatchObject({ status: "succeeded", result: { name: NAME, status: "running" } });
   const conn = (await call("app_connect", { app: NAME })).json as { clone_command: string };
   await run("sh", ["-c", conn.clone_command], { cwd: root, env: gitEnv() });
   work = join(root, NAME);
@@ -192,20 +207,20 @@ describe("MCP runtime tools against a real app", () => {
   it(
     "promotes twice, rolls back, and lists promotions and backups",
     async () => {
-      const first = await call("app_promote", { app: NAME });
-      expect(first.json).toMatchObject({ ok: true, promotion: { status: "live" } });
-      const firstId = (first.json.promotion as { id: number }).id;
+      const first = await promote();
+      expect(first).toMatchObject({ ok: true, promotion: { status: "live" } });
+      const firstId = (first.promotion as { id: number }).id;
 
       const main = join(work, "src", "main.ts");
       writeFileSync(main, `${readFileSync(main, "utf8")}\nconsole.log("release two");\n`);
       const two = await commitAndPush("feat: release two");
       await waitSync(two);
-      const second = await call("app_promote", { app: NAME });
-      expect(second.json).toMatchObject({ ok: true, promotion: { commit: two, status: "live" } });
+      const second = await promote();
+      expect(second).toMatchObject({ ok: true, promotion: { commit: two, status: "live" } });
 
       const rolled = await call("app_rollback", { app: NAME });
       expect(rolled.json).toMatchObject({ ok: true, live: { id: firstId, status: "live" } });
-      expect(deps.apps.get(NAME)?.liveCommit).toBe((first.json.promotion as { commit: string }).commit);
+      expect(deps.apps.get(NAME)?.liveCommit).toBe((first.promotion as { commit: string }).commit);
 
       const { promotions } = (await call("app_promotions", { app: NAME })).json as {
         promotions: { id: number; status: string; backup: string | null }[];
@@ -216,6 +231,46 @@ describe("MCP runtime tools against a real app", () => {
       await call("app_backup", { app: NAME });
       const { backups } = (await call("app_backups", { app: NAME })).json as { backups: { reason: string }[] };
       expect(backups.map((b) => b.reason).sort()).toEqual(["manual", "promote", "promote"]);
+    },
+    LONG.timeout,
+  );
+
+  it(
+    "cancelling a promote during a slow build leaves live unchanged",
+    async () => {
+      const pkgPath = join(work, "package.json");
+      const good = readFileSync(pkgPath, "utf8");
+      const pkg = JSON.parse(good) as { scripts: Record<string, string> };
+      pkg.scripts.build = "echo sleeping && sleep 300";
+      writeFileSync(pkgPath, JSON.stringify(pkg, null, 2));
+      const slow = await commitAndPush("chore: a build that never ends");
+      await waitSync(slow);
+      const before = deps.apps.get(NAME)?.liveCommit;
+
+      const started = (await call("app_promote", { app: NAME })).json;
+      await finish(started, (j) => j.step === "build");
+      // Give npm ci time to get to the build script.
+      await new Promise((r) => setTimeout(r, 5000));
+      await call("job_cancel", { job_id: started.job_id });
+      expect(await finish(started)).toMatchObject({ status: "cancelled", result: { failedAt: "build" } });
+
+      const status = (await call("app_status", { app: NAME })).json;
+      expect(status).toMatchObject({ liveCommit: before, lastPromotion: { commit: slow, status: "failed" } });
+      const processes = (await call("app_exec", { app: NAME, command: "ps -eo args || true; ls /app/build" })).json;
+      expect(processes.stdout).not.toContain("sleep 300");
+
+      writeFileSync(pkgPath, good);
+      await waitSync(await commitAndPush("fix: normal build"));
+    },
+    LONG.timeout,
+  );
+
+  it(
+    "a restarted container reports synced again without a push",
+    async () => {
+      await deps.apps.restart(NAME, "test");
+      const head = await git("rev-parse", "HEAD");
+      expect(await waitSync(head)).toMatchObject({ state: "synced", syncedCommit: head });
     },
     LONG.timeout,
   );

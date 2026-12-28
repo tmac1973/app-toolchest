@@ -21,6 +21,8 @@ On the consent page you decide what this connection may do:
 
 Grants are per connection. You can change or revoke them later under **Connections** in the manager UI. Revoking also kills the git tokens that connection was given.
 
+Some clients register as a new connection every time they sign in. When an earlier connection had the same name, the consent page lists what it was allowed and when it was last used, and **Select these** ticks the same boxes. Nothing is ticked for you, because a client can call itself anything: use the button only for a connection you just started yourself.
+
 If a client can't open a browser for the OAuth step (some desktop apps have this problem), authenticate once from the Claude Code CLI as above. Clients on the same machine then share the result.
 
 ## Any other MCP client
@@ -36,17 +38,21 @@ Point it at the URL above with HTTP (Streamable HTTP) transport. Everything else
 | Token and refresh | `POST http://localhost:8080/token` |
 | Scope | `mcp` |
 
+`GET http://localhost:8080/api/info` needs no token. It returns the server's name (`app-toolchest`), its version and the MCP URL, so a client can check an address before it signs in.
+
 A request without a token gets a `401` with a `WWW-Authenticate` header that points at the resource metadata, so clients that follow the MCP spec find the rest on their own.
 
 ## What the agent sees
 
 The server's instructions describe the loop, and each app's repository has an `AGENTS.md` with the details for its template. In short:
 
-1. `apps_create` (or `apps_list`), then `app_connect` for a clone command.
+1. `apps_create` (or `apps_list`), `job_status` until the app is ready, then `app_connect` for a clone command.
 2. Edit, commit and `git push toolchest main`. Every push updates the preview.
 3. `app_sync_status` until the push is synced, `app_logs` if it failed.
 4. `preview_screenshot` and `preview_console` to check the result in a real browser, `pb_collections` and `pb_records` for the database.
-5. `app_promote` to publish to the live URL, `app_rollback` to undo.
+5. `app_promote` to publish to the live URL and `job_status` until it is done, `app_rollback` to undo.
+
+Creating and promoting take longer than many clients allow a tool call to run, so `apps_create` and `app_promote` return a `job_id` at once and the agent polls `job_status`. The other tools answer within about 45 seconds; if the work takes longer, they hand back a `job_id` too. A job keeps running when the client disconnects, and its outcome can be read for 30 days. `job_cancel` stops a create or a promote, but only one the same connection started. You can cancel any of them on the app's page.
 
 `app_exec` exists as an escape hatch for the rare thing no typed tool covers. Every call is recorded in the audit log, with the command.
 

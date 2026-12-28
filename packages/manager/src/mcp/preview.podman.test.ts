@@ -84,7 +84,10 @@ beforeAll(async () => {
       requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
     }),
   );
-  expect((await call("apps_create", { name: NAME })).json.status).toBe("running");
+  const { job_id } = (await call("apps_create", { name: NAME })).json;
+  let status: unknown = "running";
+  while (status === "running") status = (await call("job_status", { job_id })).json.status;
+  expect(status).toBe("succeeded");
   const conn = (await call("app_connect", { app: NAME })).json as { clone_command: string };
   await run("sh", ["-c", conn.clone_command], { cwd: root, env: gitEnv() });
   work = join(root, NAME);

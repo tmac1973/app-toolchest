@@ -1,9 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { AppError } from "../../apps/service.js";
 import { audit } from "../../audit.js";
 import { requireApp, type McpContext } from "../context.js";
 import { truncateTail } from "../format.js";
 import { defineTool } from "../tool.js";
+import { finished } from "./jobs.js";
 import { appArg } from "./runtime.js";
 
 export const EXEC_OUTPUT_CHARS = 20_000;
@@ -16,7 +18,7 @@ export function registerExecTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Run a command in the container",
       description:
-        "Escape hatch. Prefer app_logs, app_restart, app_promote, pb_* and git push. Runs `sh -lc <command>` in the app's container and returns the exit code, stdout and stderr (each cut to the last 20,000 characters). Files changed here are overwritten by the next push.",
+        "Escape hatch. Prefer app_logs, app_restart, app_promote, pb_* and git push. Runs `sh -lc <command>` in the app's container and returns the exit code, stdout and stderr (each cut to the last 20,000 characters). A command that runs longer than 40 seconds goes on as a job: you get a job_id, and job_status returns the same result when it ends. Files changed here are overwritten by the next push.",
       input: {
         app: appArg,
         command: z.string().min(1).max(10_000),
@@ -27,15 +29,21 @@ export function registerExecTools(server: McpServer, ctx: McpContext): void {
     },
     async ({ app, command, cwd, timeout_sec }) => {
       requireApp(ctx, app);
-      const r = await ctx.deps.apps.exec(app, command, { cwd, timeoutSec: timeout_sec });
-      // Kept apart from the generic mcp.app_exec record so reviews can see what ran.
-      audit(ctx.deps.db, ctx.actor, "app.exec", app, { command: command.slice(0, 1000), cwd, exitCode: r.exitCode });
-      return {
-        exitCode: r.exitCode,
-        ...(r.exitCode === 124 ? { note: `Killed after ${timeout_sec} s (timeout).` } : {}),
-        stdout: truncateTail(r.stdout, EXEC_OUTPUT_CHARS),
-        stderr: truncateTail(r.stderr, EXEC_OUTPUT_CHARS),
-      };
+      const { apps, db, jobs } = ctx.deps;
+      const status = apps.get(app)?.status;
+      if (status !== "running") throw new AppError(409, `App "${app}" is ${status ?? "gone"}; start it first.`);
+      const job = jobs.start({ type: "exec", app, actor: ctx.actor, clientId: ctx.clientId }, async () => {
+        const r = await apps.exec(app, command, { cwd, timeoutSec: timeout_sec });
+        // Kept apart from the generic mcp.app_exec record so reviews can see what ran.
+        audit(db, ctx.actor, "app.exec", app, { command: command.slice(0, 1000), cwd, exitCode: r.exitCode });
+        return {
+          exitCode: r.exitCode,
+          ...(r.exitCode === 124 ? { note: `Killed after ${timeout_sec} s (timeout).` } : {}),
+          stdout: truncateTail(r.stdout, EXEC_OUTPUT_CHARS),
+          stderr: truncateTail(r.stderr, EXEC_OUTPUT_CHARS),
+        };
+      });
+      return finished(ctx, job);
     },
   );
 }

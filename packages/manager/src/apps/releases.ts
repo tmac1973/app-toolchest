@@ -1,23 +1,31 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
-import type { agentApi } from "@toolchest/shared";
+import { isFinished, type Job } from "@toolchest/shared/agent-api";
 import { audit } from "../audit.js";
 import type { Db } from "../db/index.js";
 import { apps, backups, promotions, type PromotionStatus } from "../db/schema.js";
 import { MAIN, type RepoStore } from "../git/repos.js";
-import { backupNameOf, type AgentClient } from "./agent-client.js";
-import type { AppLocks } from "./locks.js";
+import { aborted, NO_JOB, type JobContext } from "../jobs/types.js";
+import { AgentError, backupNameOf, type AgentClient } from "./agent-client.js";
 import { appPaths } from "./paths.js";
 import { AppError, type AppService } from "./service.js";
 
 /** Releases kept on disk per app; older ones are pruned and their promotions expire. */
 export const KEEP_RELEASES = 5;
 const BUILD_TIMEOUT_MS = 10 * 60_000;
+const ACTIVATE_TIMEOUT_MS = 60_000;
+/** How long a job we told to stop may take before the container is restarted. */
+const STOP_TIMEOUT_MS = 60_000;
 const LOG_TAIL_LINES = 200;
 
-export type ReleaseAgent = Pick<AgentClient, "backup" | "build" | "activate" | "waitJob">;
+export type ReleaseAgent = Pick<
+  AgentClient,
+  "backup" | "build" | "activate" | "waitJob" | "status" | "cancelJob"
+>;
+
+export type PromoteStep = "backup" | "build" | "activate";
 
 export interface PromotionView {
   id: number;
@@ -32,7 +40,7 @@ export interface PromoteResult {
   ok: boolean;
   promotion: PromotionView;
   /** Which step failed, when `ok` is false. */
-  failedAt?: "backup" | "build";
+  failedAt?: PromoteStep;
   error?: string;
 }
 
@@ -41,12 +49,20 @@ export interface ReleaseServiceDeps {
   dataDir: string;
   repos: RepoStore;
   apps: AppService;
-  locks: AppLocks;
   /** Defaults to the app's real agent; tests pass a fake. */
   agentFor?: (app: string) => ReleaseAgent;
+  /** Tests shorten these. */
+  buildTimeoutMs?: number;
+  stopTimeoutMs?: number;
 }
 
-/** Promote commits to the live site and roll live back. */
+/** Ends a promote: a step failed, somebody cancelled it, or it ran out of time. */
+class Stopped extends Error {}
+
+/**
+ * Promote commits to the live site and roll live back. Both run as jobs
+ * (`jobs/operations.ts`), one at a time per app.
+ */
 export class ReleaseService {
   private readonly agentFor: (app: string) => ReleaseAgent;
 
@@ -58,30 +74,52 @@ export class ReleaseService {
     return this.query().where(eq(promotions.appName, app)).orderBy(desc(promotions.id)).limit(limit).all();
   }
 
+  /** Check that `ref` can be promoted now, and pin it to a commit. */
+  async resolve(app: string, ref: string = MAIN): Promise<string> {
+    const view = this.requireRunning(app);
+    const sha = await this.d.repos.resolve(app, ref);
+    if (!sha) throw new AppError(400, `"${ref}" is not a commit in ${app}'s repository.`);
+    if (sha === view.liveCommit) throw new AppError(409, `Commit ${sha.slice(0, 12)} is already live.`);
+    return sha;
+  }
+
   /**
    * Back up PocketBase, build `ref` in a separate directory, then switch live
-   * to it. A failed backup or build leaves live as it was.
+   * to it. If anything fails before the switch, live stays as it was. Once a
+   * promotion is recorded this does not throw: the outcome is what the agent
+   * really serves, even if a cancel or timeout came just too late.
    */
-  promote(app: string, actor: string, ref: string = MAIN): Promise<PromoteResult> {
-    return this.d.locks.run(app, async () => {
-      const view = this.requireRunning(app);
-      const sha = await this.d.repos.resolve(app, ref);
-      if (!sha) throw new AppError(400, `"${ref}" is not a commit in ${app}'s repository.`);
-      if (sha === view.liveCommit) throw new AppError(409, `Commit ${sha.slice(0, 12)} is already live.`);
+  async promote(app: string, actor: string, ref: string = MAIN, job: JobContext = NO_JOB): Promise<PromoteResult> {
+    const sha = await this.resolve(app, ref);
+    const promotionId = this.d.db
+      .insert(promotions)
+      .values({ appName: app, commit: sha, status: "building" })
+      .returning({ id: promotions.id })
+      .get().id;
+    const agent = this.agentFor(app);
+    const buildDir = this.buildDir(app, sha);
+    let step: PromoteStep = "backup";
+    /** The agent job that may still switch live, and whether it can be cancelled. */
+    let pending: { id: string; cancellable: boolean } | null = null;
+    /** From here on, only looking at what is served can tell whether live switched. */
+    let mayBeLive = false;
+    let last: Job | null = null;
+    const enter = (next: PromoteStep) => {
+      if (job.signal.aborted) throw new Stopped("Cancelled.");
+      step = next;
+      job.step(next);
+    };
+    const check = (ended: Job) => {
+      last = ended;
+      pending = null;
+      if (ended.status !== "succeeded") throw new Stopped(ended.error ?? `${step} failed`);
+      return ended;
+    };
 
-      const promotionId = this.d.db
-        .insert(promotions)
-        .values({ appName: app, commit: sha, status: "building" })
-        .returning({ id: promotions.id })
-        .get().id;
-      const agent = this.agentFor(app);
-
+    try {
       // 1. Backup first: a promote may run migrations on real data.
-      const backupJob = await agent.waitJob(await agent.backup("promote"));
-      if (backupJob.status !== "succeeded") {
-        return this.fail(app, actor, promotionId, "backup", backupJob);
-      }
-      const backupName = backupNameOf(backupJob);
+      enter("backup");
+      const backupName = backupNameOf(check(await agent.waitJob(await agent.backup("promote"))));
       const backupId = this.d.db
         .insert(backups)
         .values({ appName: app, fileName: backupName, reason: "promote" })
@@ -90,85 +128,104 @@ export class ReleaseService {
       this.d.db.update(promotions).set({ backupId }).where(eq(promotions.id, promotionId)).run();
 
       // 2. Check the commit out into build/<sha> (bind-mounted at /app/build) and build it there.
-      const buildDir = join(appPaths(this.d.dataDir, app).build, sha);
+      enter("build");
+      const separate = (await agent.status()).features.includes("build-only");
       const indexDir = mkdtempSync(join(tmpdir(), "tc-build-index-"));
       try {
         rmSync(buildDir, { recursive: true, force: true });
         await this.d.repos.checkout(app, sha, buildDir, join(indexDir, "index"));
-        const buildJob = await agent.waitJob(await agent.build(sha, KEEP_RELEASES), BUILD_TIMEOUT_MS);
-        if (buildJob.status !== "succeeded") return this.fail(app, actor, promotionId, "build", buildJob);
-
-        // 3. Live switched inside the agent; record it.
-        const pruned = (buildJob.result?.pruned as string[] | undefined) ?? [];
-        this.d.db.transaction((tx) => {
-          tx.update(promotions)
-            .set({ status: "superseded" })
-            .where(and(eq(promotions.appName, app), eq(promotions.status, "live")))
-            .run();
-          tx.update(promotions).set({ status: "live" }).where(eq(promotions.id, promotionId)).run();
-          tx.update(apps).set({ liveCommit: sha }).where(eq(apps.name, app)).run();
-          if (pruned.length > 0) {
-            tx.update(promotions)
-              .set({ status: "expired" })
-              .where(
-                and(
-                  eq(promotions.appName, app),
-                  eq(promotions.status, "superseded"),
-                  inArray(promotions.commit, pruned),
-                ),
-              )
-              .run();
-          }
-        });
-        audit(this.d.db, actor, "app.promote", app, { commit: sha, backup: backupName, pruned });
-        return { ok: true, promotion: this.get(promotionId) };
       } finally {
-        rmSync(buildDir, { recursive: true, force: true });
         rmSync(indexDir, { recursive: true, force: true });
       }
-    });
+      mayBeLive = !separate;
+      const buildId = separate ? await agent.build(sha, undefined, false) : await agent.build(sha, KEEP_RELEASES);
+      pending = { id: buildId, cancellable: separate };
+      let done = check(await this.watch(agent, buildId, this.d.buildTimeoutMs ?? BUILD_TIMEOUT_MS, job.signal));
+
+      // 3. Switch live. An older agent did that at the end of its build.
+      if (separate) {
+        enter("activate");
+        mayBeLive = true;
+        const activateId = await agent.activate(sha, KEEP_RELEASES);
+        pending = { id: activateId, cancellable: true };
+        done = check(await this.watch(agent, activateId, ACTIVATE_TIMEOUT_MS, job.signal));
+      }
+      return this.recordLive(app, actor, promotionId, sha, done);
+    } catch (err) {
+      if (pending) last = (await this.stopAgentJob(app, agent, sha, pending)) ?? last;
+      if (mayBeLive && (await this.servedCommit(app, agent)) === sha) {
+        return this.recordLive(app, actor, promotionId, sha, last);
+      }
+      return this.fail(app, actor, promotionId, step, (err as Error).message, last);
+    } finally {
+      rmSync(buildDir, { recursive: true, force: true, maxRetries: 3 });
+    }
+  }
+
+  /** Promotions that were running when the manager stopped. Ask before new ones can start. */
+  interrupted(): { id: number; app: string; commit: string }[] {
+    return this.d.db
+      .select({ id: promotions.id, app: promotions.appName, commit: promotions.commit })
+      .from(promotions)
+      .where(eq(promotions.status, "building"))
+      .all();
+  }
+
+  /** End an interrupted promotion with what the app really serves. */
+  async settle(p: { id: number; app: string; commit: string }): Promise<void> {
+    if (!this.d.apps.get(p.app)) return; // Deleted; the promotion went with it.
+    const agent = this.agentFor(p.app);
+    const status = await agent.status().catch(() => null);
+    const current = status?.currentJob;
+    let ended: Job | null = null;
+    if (current && (current.type === "build" || current.type === "activate")) {
+      const cancellable = status.features.includes("cancel");
+      ended = await this.stopAgentJob(p.app, agent, p.commit, { id: current.id, cancellable });
+    } else {
+      rmSync(this.buildDir(p.app, p.commit), { recursive: true, force: true, maxRetries: 3 });
+    }
+    if ((await this.servedCommit(p.app, agent)) === p.commit) this.recordLive(p.app, "system", p.id, p.commit, ended);
+    else this.fail(p.app, "system", p.id, "build", "The manager restarted during this promote.", ended);
   }
 
   /**
    * Point live back at an earlier promoted build (default: the newest one
    * that is not live now). Code only; data is not touched.
    */
-  rollback(app: string, actor: string, promotionId?: number): Promise<PromotionView> {
-    return this.d.locks.run(app, async () => {
-      const view = this.requireRunning(app);
-      const target = promotionId === undefined ? this.newestRollbackTarget(app, view.liveCommit) : this.get(promotionId, app);
-      if (!target) {
-        throw new AppError(409, "There is no earlier promoted build to roll back to.");
-      }
-      if (target.status === "expired") {
-        throw new AppError(
-          409,
-          `Promotion #${target.id} can no longer be restored: its build was pruned (only the newest ${KEEP_RELEASES} are kept). Promote that commit again instead.`,
-        );
-      }
-      if (target.status !== "superseded") {
-        throw new AppError(409, `Promotion #${target.id} is ${target.status}; only earlier live builds can be rolled back to.`);
-      }
+  async rollback(app: string, actor: string, promotionId?: number): Promise<PromotionView> {
+    const view = this.requireRunning(app);
+    const target = promotionId === undefined ? this.newestRollbackTarget(app, view.liveCommit) : this.get(promotionId, app);
+    if (!target) {
+      throw new AppError(409, "There is no earlier promoted build to roll back to.");
+    }
+    if (target.status === "expired") {
+      throw new AppError(
+        409,
+        `Promotion #${target.id} can no longer be restored: its build was pruned (only the newest ${KEEP_RELEASES} are kept). Promote that commit again instead.`,
+      );
+    }
+    if (target.status !== "superseded") {
+      throw new AppError(409, `Promotion #${target.id} is ${target.status}; only earlier live builds can be rolled back to.`);
+    }
 
-      const agent = this.agentFor(app);
-      const job = await agent.waitJob(await agent.activate(target.commit));
-      if (job.status !== "succeeded") {
-        if (/does not exist/.test(job.error ?? "")) {
-          this.d.db.update(promotions).set({ status: "expired" }).where(eq(promotions.id, target.id)).run();
-        }
-        throw new AppError(500, `Rollback failed: ${job.error ?? "unknown error"}`);
+    const agent = this.agentFor(app);
+    const job = await agent.waitJob(await agent.activate(target.commit));
+    if (job.status !== "succeeded") {
+      if (/does not exist/.test(job.error ?? "")) {
+        this.d.db.update(promotions).set({ status: "expired" }).where(eq(promotions.id, target.id)).run();
       }
-      this.d.db.transaction((tx) => {
-        tx.update(promotions)
-          .set({ status: "superseded" })
-          .where(and(eq(promotions.appName, app), eq(promotions.status, "live")))
-          .run();
-        tx.update(promotions).set({ status: "live" }).where(eq(promotions.id, target.id)).run();
-        tx.update(apps).set({ liveCommit: target.commit }).where(eq(apps.name, app)).run();
-      });
-      audit(this.d.db, actor, "app.rollback", app, { promotion: target.id, commit: target.commit });
-      return this.get(target.id);
+      throw new AppError(500, `Rollback failed: ${job.error ?? "unknown error"}`);
+    }
+    this.d.db.transaction((tx) => {
+      tx.update(promotions)
+        .set({ status: "superseded" })
+        .where(and(eq(promotions.appName, app), eq(promotions.status, "live")))
+        .run();
+      tx.update(promotions).set({ status: "live" }).where(eq(promotions.id, target.id)).run();
+      tx.update(apps).set({ liveCommit: target.commit }).where(eq(apps.name, app)).run();
     });
+    audit(this.d.db, actor, "app.rollback", app, { promotion: target.id, commit: target.commit });
+    return this.get(target.id);
   }
 
   private newestRollbackTarget(app: string, liveCommit: string | null): PromotionView | undefined {
@@ -188,15 +245,104 @@ export class ReleaseService {
     return row ? this.get(row.id) : undefined;
   }
 
+  private buildDir(app: string, commit: string): string {
+    return join(appPaths(this.d.dataDir, app).build, commit);
+  }
+
+  /** Wait for an agent job; throws Stopped on cancel or timeout. */
+  private async watch(agent: ReleaseAgent, id: string, timeoutMs: number, signal: AbortSignal): Promise<Job> {
+    const cancel = aborted(signal);
+    const waiting = agent.waitJob(id, timeoutMs, signal);
+    waiting.catch(() => {});
+    try {
+      const job = await Promise.race([waiting, cancel.promise]);
+      if (!job) throw new Stopped("Cancelled.");
+      return job;
+    } catch (err) {
+      if (err instanceof AgentError && err.status === 408) {
+        throw new Stopped(`It did not finish within ${Math.round(timeoutMs / 1000)} s and was stopped.`);
+      }
+      throw err;
+    } finally {
+      cancel.dispose();
+    }
+  }
+
+  /**
+   * End an agent job that could still switch live. An agent that cannot cancel
+   * loses the directory it builds in; if it still does not end, the container
+   * is restarted. Returns the ended job if the agent still knows it.
+   */
+  private async stopAgentJob(
+    app: string,
+    agent: ReleaseAgent,
+    commit: string,
+    job: { id: string; cancellable: boolean },
+  ): Promise<Job | null> {
+    try {
+      if (job.cancellable) await agent.cancelJob(job.id);
+      else rmSync(this.buildDir(app, commit), { recursive: true, force: true, maxRetries: 3 });
+    } catch {
+      // Not reachable, or files changing under us; waiting tells.
+    }
+    try {
+      const ended = await agent.waitJob(job.id, this.d.stopTimeoutMs ?? STOP_TIMEOUT_MS);
+      if (isFinished(ended.status)) return ended;
+    } catch (err) {
+      if (err instanceof AgentError && err.status === 404) return null; // The agent restarted: the job is gone.
+    }
+    await this.d.apps.bounce(app).catch((err: unknown) => {
+      console.error(`[releases] could not restart ${app} to stop a build: ${(err as Error).message}`);
+    });
+    return null;
+  }
+
+  /** The commit live serves now: from the agent, or from the files if it does not answer. */
+  private async servedCommit(app: string, agent: ReleaseAgent): Promise<string | null> {
+    try {
+      return (await agent.status()).liveCommit;
+    } catch {
+      try {
+        return basename(readlinkSync(join(appPaths(this.d.dataDir, app).live, "current")));
+      } catch {
+        return null;
+      }
+    }
+  }
+
+  private recordLive(app: string, actor: string, promotionId: number, commit: string, job: Job | null): PromoteResult {
+    const pruned = (job?.result?.pruned as string[] | undefined) ?? [];
+    this.d.db.transaction((tx) => {
+      tx.update(promotions)
+        .set({ status: "superseded" })
+        .where(and(eq(promotions.appName, app), eq(promotions.status, "live")))
+        .run();
+      tx.update(promotions).set({ status: "live" }).where(eq(promotions.id, promotionId)).run();
+      tx.update(apps).set({ liveCommit: commit }).where(eq(apps.name, app)).run();
+      if (pruned.length > 0) {
+        tx.update(promotions)
+          .set({ status: "expired" })
+          .where(
+            and(eq(promotions.appName, app), eq(promotions.status, "superseded"), inArray(promotions.commit, pruned)),
+          )
+          .run();
+      }
+    });
+    const promotion = this.get(promotionId);
+    audit(this.d.db, actor, "app.promote", app, { commit, backup: promotion.backupName, pruned });
+    return { ok: true, promotion };
+  }
+
   private fail(
     app: string,
     actor: string,
     promotionId: number,
-    failedAt: "backup" | "build",
-    job: agentApi.Job,
+    failedAt: PromoteStep,
+    reason: string | null,
+    job: Job | null,
   ): PromoteResult {
-    const error = job.error ?? `${failedAt} failed`;
-    const logTail = job.logTail.slice(-LOG_TAIL_LINES).join("\n");
+    const error = reason ?? `${failedAt} failed`;
+    const logTail = (job?.logTail ?? []).slice(-LOG_TAIL_LINES).join("\n");
     this.d.db
       .update(promotions)
       .set({ status: "failed", logTail: logTail || error })

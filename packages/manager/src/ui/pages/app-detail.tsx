@@ -1,5 +1,6 @@
 import type { BackupView } from "../../apps/backups.js";
 import type { PromotionView } from "../../apps/releases.js";
+import { canCancel, isActive, type JobView } from "../../jobs/service.js";
 import type { AppView } from "../../apps/service.js";
 import type { CommitInfo } from "../../git/repos.js";
 import type { GitTokenInfo } from "../../git/tokens.js";
@@ -23,6 +24,77 @@ export function AppStatusBlock({ app }: { app: AppView }) {
         {app.status === "creating" && <span class="muted"> Setting up the container and installing dependencies…</span>}
       </p>
       {app.statusDetail && <pre class="detail">{app.statusDetail}</pre>}
+    </div>
+  );
+}
+
+/**
+ * Jobs that wait or run now, plus the one just started from this page. While
+ * any is active the block re-fetches itself; when all have ended the server
+ * asks for a full reload, which shows the outcome and the new state.
+ */
+export function JobsBlock({ app, jobs, focus, csrf }: { app: string; jobs: JobView[]; focus?: string | undefined; csrf: string }) {
+  const active = jobs.some((j) => isActive(j.status));
+  const query = focus ? `?job=${encodeURIComponent(focus)}` : "";
+  return (
+    <div
+      id="app-jobs"
+      {...(active ? { "hx-get": `/apps/${app}/jobs${query}`, "hx-trigger": "every 2s", "hx-swap": "outerHTML" } : {})}
+    >
+      {jobs.map((j) => (
+        <JobLine app={app} job={j} csrf={csrf} />
+      ))}
+    </div>
+  );
+}
+
+const JOB_NAMES: Record<JobView["type"], string> = {
+  create: "Create",
+  promote: "Promote",
+  rollback: "Rollback",
+  backup: "Backup",
+  restore: "Restore",
+  restart: "Process restart",
+  exec: "Command",
+};
+
+function JobLine({ app, job, csrf }: { app: string; job: JobView; csrf: string }) {
+  const name = JOB_NAMES[job.type];
+  if (isActive(job.status)) {
+    return (
+      <div class="job" role="status">
+        <span>
+          <strong>{name}</strong> {job.status === "queued" ? "is waiting for its turn" : `is running${job.step ? `: ${job.step}` : ""}`}…
+        </span>
+        {canCancel(job) && (
+          <form method="post" action={`/apps/${app}/jobs/${job.id}/cancel`}>
+            <input type="hidden" name="_csrf" value={csrf} />
+            <button type="submit" class="secondary">
+              Cancel
+            </button>
+          </form>
+        )}
+      </div>
+    );
+  }
+  if (job.status === "succeeded") {
+    return (
+      <p class="notice" role="status">
+        {name} finished.
+      </p>
+    );
+  }
+  return (
+    <div class="error" role="alert">
+      <p>
+        {name} {job.status === "cancelled" ? "was cancelled" : `failed${job.step ? ` (${job.step})` : ""}`}: {job.error}
+      </p>
+      {job.logTail && (
+        <details>
+          <summary>log</summary>
+          <pre class="detail">{job.logTail}</pre>
+        </details>
+      )}
     </div>
   );
 }
@@ -383,16 +455,19 @@ export function AppDetailPage({
   app,
   csrf,
   error,
-  notice,
   git,
   live,
+  jobs = [],
+  focus,
 }: {
   app: AppView;
   csrf: string;
   error?: string | undefined;
-  notice?: string | undefined;
   git?: GitSection | undefined;
   live?: LiveSection | undefined;
+  jobs?: JobView[] | undefined;
+  /** The job started from this page. */
+  focus?: string | undefined;
 }) {
   const busy = app.status === "creating" || app.status === "deleting";
   return (
@@ -403,12 +478,8 @@ export function AppDetailPage({
       <section class="card">
         <h1>{app.name}</h1>
         <ErrorNote message={error} />
-        {notice && (
-          <p class="notice" role="status">
-            {notice}
-          </p>
-        )}
         <AppStatusBlock app={app} />
+        <JobsBlock app={app.name} jobs={jobs} focus={focus} csrf={csrf} />
         <dl class="facts">
           <dt>Preview</dt>
           <dd>
@@ -480,12 +551,13 @@ export function AppDetailPage({
   );
 }
 
-export function NotFoundPage({ csrf, message }: { csrf: string; message: string }) {
+export function NotFoundPage({ csrf, message, job }: { csrf: string; message: string; job?: JobView | undefined }) {
   return (
     <Layout title="Not found" logoutCsrf={csrf}>
       <section class="card">
         <h1>Not found</h1>
         <p>{message}</p>
+        {job && <JobLine app={job.appName} job={job} csrf={csrf} />}
         <p>
           <a href="/">← Apps</a>
         </p>

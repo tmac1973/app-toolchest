@@ -9,6 +9,8 @@ export function ConsentPage(p: {
   redirectUri: string;
   apps: string[];
   current: ClientGrants;
+  /** What an earlier client with the same name was allowed. */
+  earlier?: { grants: ClientGrants; lastUsedAt: Date | null } | null;
 }) {
   let callbackHost = p.redirectUri;
   try {
@@ -45,6 +47,29 @@ export function ConsentPage(p: {
               </label>
             ))}
           </fieldset>
+          {p.earlier && (
+            <div class="earlier">
+              <p>
+                <strong>Previously allowed for {p.clientName}:</strong>{" "}
+                {[...(p.earlier.grants.createApps ? ["create new apps"] : []), ...p.earlier.grants.apps].join(", ")}
+              </p>
+              <p class="muted small">
+                An earlier connection with this name had this access, last used{" "}
+                {p.earlier.lastUsedAt ? p.earlier.lastUsedAt.toISOString().replace("T", " ").slice(0, 16) + " UTC" : "never"}
+                . A client chooses its own name, so select these only if you just started this connection yourself.
+              </p>
+              <button
+                type="button"
+                class="secondary"
+                data-select-grants={JSON.stringify({
+                  createApps: p.earlier.grants.createApps,
+                  apps: [...p.earlier.grants.apps],
+                })}
+              >
+                Select these
+              </button>
+            </div>
+          )}
           <p class="muted small">
             MCP connections work from this machine only (the manager answers OAuth on localhost). Using it from another
             computer needs HTTPS, which is not set up in this version.

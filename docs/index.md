@@ -33,7 +33,7 @@ You install App Toolchest once. From then on you talk to your coding agent, not 
 
 > Create an app called `notes` with App Toolchest: a notes SPA where users sign up and log in with PocketBase and can only see their own notes. Use migrations. Verify login and note creation with preview screenshots, then promote it.
 
-The agent calls `apps_create`, clones the app's repository, writes the code and a migration, and pushes. It waits for `app_sync_status` to report the push as synced, then logs in as two test users with `preview_screenshot` to check that each sees only their own notes. When everything works it calls `app_promote`, and the app is live at `http://notes.localhost:8080`.
+The agent calls `apps_create`, clones the app's repository, writes the code and a migration, and pushes. It waits for `app_sync_status` to report the push as synced, then logs in as two test users with `preview_screenshot` to check that each sees only their own notes. When everything works it calls `app_promote`, waits for the job to finish, and the app is live at `http://notes.localhost:8080`.
 
 Every call is recorded. `pnpm check-audit notes` shows what the agent did, and the web terminal and `app_exec` exist only as escape hatches.
 

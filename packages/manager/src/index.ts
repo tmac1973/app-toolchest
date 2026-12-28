@@ -12,6 +12,8 @@ import { ensureDataDir, loadConfig } from "./config.js";
 import { loadOrCreateSecretKey } from "./crypto.js";
 import { openDb } from "./db/index.js";
 import type { Deps } from "./http/context.js";
+import { beginRecovery } from "./jobs/recovery.js";
+import { JobService } from "./jobs/service.js";
 import { PushHandler } from "./git/post-receive.js";
 import { RepoStore } from "./git/repos.js";
 import { createApp, startServer } from "./http/server.js";
@@ -35,8 +37,9 @@ export async function main(): Promise<void> {
   const apps = new AppService({ config, db, secretKey, runtime, templates, caddy, repos });
   const pushes = new PushHandler({ db, dataDir: config.dataDir, repos, apps });
   const locks = new AppLocks();
-  const releases = new ReleaseService({ db, dataDir: config.dataDir, repos, apps, locks });
-  const backups = new BackupService({ db, apps, locks });
+  const jobs = new JobService({ db, locks });
+  const releases = new ReleaseService({ db, dataDir: config.dataDir, repos, apps });
+  const backups = new BackupService({ db, apps });
   const oauth = new OAuthProvider({ db, secretKey, resourceUrl: mcpResourceUrl(config), consentPath: "/oauth/consent" });
 
   const browser = new BrowserPool();
@@ -50,19 +53,24 @@ export async function main(): Promise<void> {
     pushes,
     releases,
     backups,
+    jobs,
     oauth,
     templates,
     browser,
     browserSessions: new SessionStore(),
   };
+  // Before serving: end what the last process left unfinished, so new jobs cannot overtake it.
+  const finishRecovery = beginRecovery({ jobs, releases, locks });
   const server = await startServer(createApp(deps), deps);
   console.info(`[manager] listening on http://${config.listen} (public URL ${config.publicUrl})`);
   console.info(`[manager] data dir ${config.dataDir}`);
 
   // Bring containers and routes back in line with the DB. Does not block serving.
-  void reconcile(apps, runtime, caddy).then((r) => {
-    if (r.started.length) console.info(`[manager] restarted apps: ${r.started.join(", ")}`);
-  });
+  void reconcile(apps, runtime, caddy)
+    .then((r) => {
+      if (r.started.length) console.info(`[manager] restarted apps: ${r.started.join(", ")}`);
+    })
+    .finally(finishRecovery);
 
   const shutdown = (signal: string) => {
     console.info(`[manager] ${signal} received, shutting down`);

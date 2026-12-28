@@ -4,10 +4,13 @@ import { and, desc, eq, like } from "drizzle-orm";
 import { AppError } from "../../apps/service.js";
 import { audit } from "../../audit.js";
 import { auditLog } from "../../db/schema.js";
+import { startBackup, startCreate, startPromote, startRestore, startRollback } from "../../jobs/operations.js";
+import type { JobView } from "../../jobs/service.js";
 import { createGitToken, listGitTokens, revokeGitToken } from "../../git/tokens.js";
 import {
   AppDetailPage,
   AppStatusBlock,
+  JobsBlock,
   NotFoundPage,
   type GitSection,
   type LiveSection,
@@ -57,18 +60,44 @@ async function liveSection(c: Context<AppEnv>, name: string): Promise<LiveSectio
   return { promotions: releases.list(name), backups: list.backups, backupsLive: list.live };
 }
 
+const ADMIN = { actor: "admin" };
+
+/** Without an agent's commands and process restarts: the page reloads when these end, and those come too often. */
+function activeJobs(c: Context<AppEnv>, name: string): JobView[] {
+  return c.var.deps.jobs.active(name).filter((j) => j.type !== "exec" && j.type !== "restart");
+}
+
+/** Active jobs, plus the job `?job=` names (the one this page started), which stays visible when it has ended. */
+function pageJobs(c: Context<AppEnv>, name: string): { jobs: JobView[]; focus: string | undefined } {
+  const list = activeJobs(c, name);
+  const focus = c.req.query("job");
+  const asked = focus && !list.some((j) => j.id === focus) ? c.var.deps.jobs.get(focus) : null;
+  return { jobs: asked?.appName === name ? [...list, asked] : list, focus };
+}
+
+function toJob(c: Context<AppEnv>, name: string, job: JobView) {
+  return c.redirect(`/apps/${name}?job=${job.id}`, 303);
+}
+
+/** A 404 that says what happened if the app is missing because its creation failed. */
+function notFound(c: Context<AppEnv>, name: string) {
+  const job = c.var.deps.jobs.latest(name, "create");
+  const failed = job?.status === "failed" || job?.status === "cancelled" ? job : undefined;
+  return c.html(<NotFoundPage csrf={c.var.csrfToken} message={`No app named "${name}".`} job={failed} />, 404);
+}
+
 async function detailOr404(
   c: Context<AppEnv>,
   name: string,
   error?: string,
   status: ContentfulStatusCode = 200,
-  extra: { newToken?: string; notice?: string } = {},
+  extra: { newToken?: string } = {},
 ) {
   const app = c.var.deps.apps.get(name);
-  if (!app) return c.html(<NotFoundPage csrf={c.var.csrfToken} message={`No app named "${name}".`} />, 404);
+  if (!app) return notFound(c, name);
   const [git, live] = await Promise.all([gitSection(c, name, extra.newToken), liveSection(c, name)]);
   return c.html(
-    <AppDetailPage app={app} csrf={c.var.csrfToken} error={error} notice={extra.notice} git={git} live={live} />,
+    <AppDetailPage app={app} csrf={c.var.csrfToken} error={error} git={git} live={live} {...pageJobs(c, name)} />,
     status,
   );
 }
@@ -79,7 +108,7 @@ appRoutes.post("/apps", async (c) => {
   const body = await c.req.parseBody();
   const name = typeof body.name === "string" ? body.name.trim() : "";
   try {
-    await c.var.deps.apps.create(name, "admin");
+    await startCreate(c.var.deps, ADMIN, name);
   } catch (err) {
     return c.html(
       <AppsPage apps={c.var.deps.apps.list()} csrf={c.var.csrfToken} error={(err as Error).message} name={name} />,
@@ -94,17 +123,39 @@ appRoutes.get("/apps/:name", (c) => detailOr404(c, c.req.param("name")));
 appRoutes.get("/apps/:name/terminal", (c) => {
   const name = c.req.param("name");
   if (!c.var.deps.apps.get(name)) {
-    return c.html(<NotFoundPage csrf={c.var.csrfToken} message={`No app named "${name}".`} />, 404);
+    return notFound(c, name);
   }
   return c.html(<TerminalPage app={name} />);
 });
 
 appRoutes.get("/apps/:name/status", (c) => {
   const app = c.var.deps.apps.get(c.req.param("name"));
-  if (!app) return c.text("gone", 404);
+  if (!app) {
+    // A failed create removed it: reload, and the 404 page says why.
+    c.header("HX-Refresh", "true");
+    return c.body(null, 200);
+  }
   // Once creation finishes, reload the whole page so the action buttons appear.
   if (app.status !== "creating" && app.status !== "deleting") c.header("HX-Refresh", "true");
   return c.html(<AppStatusBlock app={app} />);
+});
+
+appRoutes.get("/apps/:name/jobs", (c) => {
+  const name = c.req.param("name");
+  const { jobs, focus } = pageJobs(c, name);
+  // Everything ended: reload the page, which then shows the outcome and the new state.
+  if (activeJobs(c, name).length === 0) c.header("HX-Refresh", "true");
+  return c.html(<JobsBlock app={name} jobs={jobs} focus={focus} csrf={c.var.csrfToken} />);
+});
+
+appRoutes.post("/apps/:name/jobs/:id/cancel", (c) => {
+  const { jobs, db } = c.var.deps;
+  const name = c.req.param("name");
+  const job = jobs.get(c.req.param("id"));
+  if (job?.appName !== name) return notFound(c, name);
+  jobs.cancel(job.id);
+  audit(db, "admin", "job.cancel", name, { job: job.id, type: job.type });
+  return toJob(c, name, job);
 });
 
 for (const action of ["start", "stop", "restart"] as const) {
@@ -146,14 +197,10 @@ appRoutes.post("/apps/:name/promote", async (c) => {
   const body = await c.req.parseBody();
   const ref = typeof body.ref === "string" && body.ref ? body.ref : "main";
   try {
-    const result = await c.var.deps.releases.promote(name, "admin", ref);
-    if (!result.ok) {
-      return detailOr404(c, name, `Promote failed during ${result.failedAt}: ${result.error}. Live is unchanged.`, 422);
-    }
+    return toJob(c, name, (await startPromote(c.var.deps, ADMIN, name, ref)).job);
   } catch (err) {
     return detailOr404(c, name, (err as Error).message, errorStatus(err));
   }
-  return c.redirect(`/apps/${name}`, 303);
 });
 
 appRoutes.post("/apps/:name/rollback", async (c) => {
@@ -161,18 +208,16 @@ appRoutes.post("/apps/:name/rollback", async (c) => {
   const body = await c.req.parseBody();
   const id = typeof body.promotion === "string" && body.promotion ? Number(body.promotion) : undefined;
   try {
-    await c.var.deps.releases.rollback(name, "admin", Number.isInteger(id) ? id : undefined);
+    return toJob(c, name, startRollback(c.var.deps, ADMIN, name, Number.isInteger(id) ? id : undefined));
   } catch (err) {
     return detailOr404(c, name, (err as Error).message, errorStatus(err));
   }
-  return c.redirect(`/apps/${name}`, 303);
 });
 
 appRoutes.post("/apps/:name/backups", async (c) => {
   const name = c.req.param("name");
   try {
-    const b = await c.var.deps.backups.create(name, "admin");
-    return detailOr404(c, name, undefined, 200, { notice: `Backup ${b.name} created.` });
+    return toJob(c, name, startBackup(c.var.deps, ADMIN, name));
   } catch (err) {
     return detailOr404(c, name, (err as Error).message, errorStatus(err));
   }
@@ -184,8 +229,7 @@ appRoutes.post("/apps/:name/backups/restore", async (c) => {
   const backup = typeof body.name === "string" ? body.name : "";
   if (body.confirm !== name) return detailOr404(c, name, `Type "${name}" exactly to confirm the restore.`, 400);
   try {
-    await c.var.deps.backups.restore(name, backup, "admin");
-    return detailOr404(c, name, undefined, 200, { notice: `Restored ${backup}.` });
+    return toJob(c, name, startRestore(c.var.deps, ADMIN, name, backup));
   } catch (err) {
     return detailOr404(c, name, (err as Error).message, errorStatus(err));
   }

@@ -1,6 +1,7 @@
 {
   "id": "web-pocketbase",
   "version": "1.1.0",
+  "title": "Web app with PocketBase",
   "description": "Vite + TypeScript frontend with a PocketBase backend, served by Caddy.",
   "image": "localhost/toolchest/web-pocketbase:1.1.0",
   "ports": { "preview": 5173, "live": 8080, "agent": 7070 },

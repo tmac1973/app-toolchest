@@ -16,7 +16,7 @@ This app is hosted by **App Toolchest**. You write code in your local clone and 
 3. Call `app_sync_status` until `state` is `synced`. If it is `failed`, its `lastJob.logTail` shows the `npm ci` or PocketBase error.
 4. Look at the result: `preview_console` (errors only, cheap) after each push, `preview_screenshot` when you need to see it.
 5. Read `app_logs` when something fails (`source`: `vite`, `pocketbase`, `job`).
-6. Repeat until it works. Then call `app_promote` to publish to the **live** URL.
+6. Repeat until it works. Then call `app_promote` to publish to the **live** URL, and `job_status` until it has finished.
 
 Only `main` deploys. Pushes to other branches are stored but not run. Force-pushes to `main` are rejected: fix forward with a new commit, or `git revert`.
 
@@ -81,7 +81,7 @@ Keep `vite.config.ts`'s `server` block: the preview depends on it.
 
 - `npm run build` locally catches type errors before you push.
 - `preview_console` loads the preview in a real browser and returns console messages, uncaught errors and failed requests. Use it after every push: it is cheap. `ok: true` means none of those.
-- `preview_screenshot` returns the same plus a PNG. Use it to check layout and visuals. Pass `path` for other pages, `viewport: "mobile"` for phone size (390 px), `full_page: true` for the whole scrollable page, `target: "live"` for the live site.
+- `preview_screenshot` returns the same plus a PNG. Use it to check layout and visuals. Pass `path` for other pages, `viewport: "mobile"` for phone size (390 px), `full_page: true` for the whole scrollable page, `target: "live"` for the live site (look only: `actions` are refused there, because they could change live data).
 - For interaction (games, forms), pass `actions`. They run after `wait_ms` (default 1000). Up to 20 steps: `click`, `fill` + `value`, `press`, `key_down`, `key_up`, `wait` (ms), `mouse_click` `[x, y]`.
 - To stay logged in across calls, pass the same `session` name each time (kept 30 minutes).
 - `pb_collections` shows the schema PocketBase really has; `pb_migrations` shows which files were applied.
@@ -111,7 +111,9 @@ Then `{ "app": "my-app", "path": "/notes", "session": "alice" }` shows the page 
 
 ## Shipping
 
-- `app_promote` backs up PocketBase data, runs `npm run build` on the commit, and switches the live site to it. If the build fails, live keeps the old version.
+- `app_promote` backs up PocketBase data, runs `npm run build` on the commit, and switches the live site to it. It returns a `job_id` at once.
+- `job_status` with that `job_id` waits for the job and returns its result. Call it again until `status` is `succeeded`, `failed` or `cancelled`. If the build failed, `log_tail` shows why and live keeps the old version.
+- `job_cancel` stops a promote you started. Live does not change, unless it has already switched.
 - `app_promotions` lists past promotions with their ids and status.
 - `app_rollback` switches live back to the previous promoted build (or `promotion_id`). It does not change data.
 - `app_backup` takes a manual data backup and `app_backups` lists them. Restores are done by the owner in the App Toolchest UI.
@@ -122,3 +124,5 @@ Then `{ "app": "my-app", "path": "/notes", "session": "alice" }` shows the page 
 - `preview_url`: the preview and live URLs to share with the user.
 - `app_restart`: restart `vite`, `pocketbase`, `caddy`, or `all` if something is stuck.
 - `app_exec`: run a shell command in the container (`cwd` defaults to `/app/src`). Last resort.
+
+Tools that usually finish quickly (`app_exec`, `app_restart`, `app_backup`, `app_rollback`) also return a `job_id` if they take longer than 40 seconds. Follow it with `job_status`.

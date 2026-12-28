@@ -2,7 +2,7 @@
 
 # MCP tools
 
-App Toolchest's MCP server has 20 tools. A connection sees all of them, but tools that take an `app` only work for apps the connection was granted, and `apps_create` needs the **Create apps** grant.
+App Toolchest's MCP server has 23 tools. A connection sees all of them, but tools that take an `app` only work for apps the connection was granted, and `apps_create` needs the **Create apps** grant.
 
 ## Server instructions
 
@@ -12,12 +12,14 @@ Clients receive these instructions when they connect:
 App Toolchest hosts web apps (Vite + TypeScript + PocketBase) in containers. You write code in a local git clone; App Toolchest builds, runs and serves it.
 
 Workflow:
-1. apps_list to see apps you can use, or apps_create to make a new one.
+1. apps_list to see apps you can use, or apps_create to make a new one (templates_list shows the choices).
 2. app_connect to get a clone command; clone, then read AGENTS.md in the clone (also available as a resource).
 3. Edit locally, commit, and `git push toolchest main`. Each push updates the app's preview URL.
 4. After every push, call app_sync_status until state is "synced" (or read the failure and fix it). app_logs has details.
 5. See the result with preview_screenshot (or preview_console for errors only). Check the schema with pb_collections and data with pb_records.
 6. When it works, app_promote publishes main to the live URL. app_rollback undoes a bad promote.
+
+apps_create and app_promote return a job_id at once. Call job_status with it until status is succeeded, failed or cancelled; each call waits up to wait_sec for the job to end. Other tools return a job_id only when they take longer than 40 seconds. job_cancel stops a create or a promote you started.
 
 app_exec runs shell commands in the container; use it only when no other tool fits.
 
@@ -35,6 +37,7 @@ Get a git URL and token for an app's repository, plus the exact command to clone
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `app` | string | yes |  | App name, as returned by apps_list or apps_create. |
+| `replace` | boolean |  | `false` | Revoke the tokens this connection got earlier for this app. Older working copies then stop working. |
 
 ### `app_status`
 
@@ -52,11 +55,12 @@ Hints: read-only.
 
 **Create app**
 
-Create a new web app from the web-pocketbase template (Vite + TypeScript + PocketBase). Waits until it is running. Next, call app_connect to clone it.
+Create a new web app from a template (default web-pocketbase: Vite + TypeScript + PocketBase). Returns a job_id at once; setting the app up takes up to a few minutes. Call job_status until the job has succeeded, then app_connect to clone the app. If it fails, the app is removed again and the name is free.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `name` | string | yes |  | 3–32 chars: lowercase letters, digits and dashes, starting with a letter. Used in the URL, e.g. my-game. |
+| `template` | string |  | `"web-pocketbase"` | Template id from templates_list. |
 
 ### `apps_list`
 
@@ -67,6 +71,43 @@ List the App Toolchest apps this connection may use, with status, preview and li
 Hints: read-only.
 
 No arguments.
+
+### `templates_list`
+
+**List templates**
+
+The templates apps_create can use, with what each contains.
+
+Hints: read-only.
+
+No arguments.
+
+## Jobs
+
+### `job_cancel`
+
+**Cancel a job**
+
+Stop a job this connection started. A waiting job ends at once. A running create is stopped and the app removed; a running promote is stopped and live stays as it was, unless live has already switched. Other running jobs finish by themselves. Call job_status for the outcome.
+
+Hints: destructive.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `job_id` | string | yes |  | The job_id another tool returned. |
+
+### `job_status`
+
+**Job status**
+
+Progress and outcome of a job started by apps_create, app_promote or another tool that returned a job_id. Waits up to wait_sec for the job to end, then returns: status (queued, running, succeeded, failed, cancelled), the current step, the result, and on failure the error and log tail. Call again while status is queued or running.
+
+Hints: read-only.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `job_id` | string | yes |  | The job_id another tool returned. |
+| `wait_sec` | integer |  | `20` | 0 answers at once. |
 
 ## Preview
 
@@ -84,7 +125,7 @@ Hints: read-only.
 | `target` | `"preview"` \| `"live"` |  | `"preview"` | preview runs main as pushed; live runs the last promote. |
 | `path` | string |  | `"/"` | Path on the app's site, starting with "/", e.g. "/login?next=%2F". |
 | `wait_ms` | integer |  | `1000` | Wait after the page loads, before actions. |
-| `actions` | object[] |  |  | Up to 20 steps run after the wait, e.g. [{"click":"#start"},{"press":"ArrowLeft"},{"wait":500}]. Steps: click, fill+value, press, key_down, key_up (keys like "ArrowUp", " ", "Enter"), wait (ms, max 5000), mouse_click [x, y]. |
+| `actions` | object[] |  |  | Up to 20 steps run after the wait, e.g. [{"click":"#start"},{"press":"ArrowLeft"},{"wait":500}]. Steps: click, fill+value, press, key_down, key_up (keys like "ArrowUp", " ", "Enter"), wait (ms, max 5000), mouse_click [x, y]. Preview only: actions on live could change live data. |
 | `session` | string |  |  | Keep cookies and local storage under this name for 30 minutes, e.g. to stay logged in across calls. |
 
 ### `preview_screenshot`
@@ -101,7 +142,7 @@ Hints: read-only.
 | `target` | `"preview"` \| `"live"` |  | `"preview"` | preview runs main as pushed; live runs the last promote. |
 | `path` | string |  | `"/"` | Path on the app's site, starting with "/", e.g. "/login?next=%2F". |
 | `wait_ms` | integer |  | `1000` | Wait after the page loads, before actions. |
-| `actions` | object[] |  |  | Up to 20 steps run after the wait, e.g. [{"click":"#start"},{"press":"ArrowLeft"},{"wait":500}]. Steps: click, fill+value, press, key_down, key_up (keys like "ArrowUp", " ", "Enter"), wait (ms, max 5000), mouse_click [x, y]. |
+| `actions` | object[] |  |  | Up to 20 steps run after the wait, e.g. [{"click":"#start"},{"press":"ArrowLeft"},{"wait":500}]. Steps: click, fill+value, press, key_down, key_up (keys like "ArrowUp", " ", "Enter"), wait (ms, max 5000), mouse_click [x, y]. Preview only: actions on live could change live data. |
 | `session` | string |  |  | Keep cookies and local storage under this name for 30 minutes, e.g. to stay logged in across calls. |
 | `viewport` | `"desktop"` \| `"mobile"` |  | `"desktop"` | desktop 1280×800, mobile 390×844 with touch. |
 | `full_page` | boolean |  | `false` | Capture the whole scrollable page, not only the viewport. |
@@ -179,7 +220,7 @@ Hints: read-only.
 
 **Back up data**
 
-Take a manual backup of the app's PocketBase data (database and uploaded files). app_promote already backs up before each promote. Restoring is done by the owner in the App Toolchest UI.
+Take a manual backup of the app's PocketBase data (database and uploaded files). app_promote already backs up before each promote. Restoring is done by the owner in the App Toolchest UI. If it takes longer than 40 seconds, returns a job_id for job_status.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -216,7 +257,7 @@ Hints: read-only.
 
 **Promote to live**
 
-Publish a commit to the app's live URL: back up PocketBase data, run `npm ci && npm run build` for that commit in a separate directory, then switch live to it. If the backup or build fails, live keeps serving the old version and the build log is returned. Takes up to a few minutes.
+Publish a commit to the app's live URL: back up PocketBase data, run `npm ci && npm run build` for that commit in a separate directory, then switch live to it. Returns a job_id at once: call job_status with it until the job has finished. If the backup or build fails, live keeps serving the old version and job_status returns the build log.
 
 Hints: destructive.
 
@@ -242,7 +283,7 @@ Hints: read-only.
 
 **Restart app processes**
 
-Restart processes inside the app's container: vite (preview dev server), pocketbase, caddy, or all. Use when a process is stuck or crashed. PocketBase also applies pending migrations when it restarts. Waits until the restarted processes are up (or crashed) and returns their states.
+Restart processes inside the app's container: vite (preview dev server), pocketbase, caddy, or all. Use when a process is stuck or crashed. PocketBase also applies pending migrations when it restarts. Returns their states once they are up (or crashed), or a job_id for job_status if that takes longer than 40 seconds.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -253,7 +294,7 @@ Restart processes inside the app's container: vite (preview dev server), pocketb
 
 **Roll back live**
 
-Switch the live site back to an earlier promoted build (default: the newest one that is not live now). Code only: PocketBase data and migrations are not rolled back. Get ids from app_promotions.
+Switch the live site back to an earlier promoted build (default: the newest one that is not live now). Code only: PocketBase data and migrations are not rolled back. Get ids from app_promotions. If another job of this app is still running, returns a job_id for job_status.
 
 Hints: destructive.
 
@@ -280,7 +321,7 @@ Hints: read-only.
 
 **Run a command in the container**
 
-Escape hatch. Prefer app_logs, app_restart, app_promote, pb_* and git push. Runs `sh -lc <command>` in the app's container and returns the exit code, stdout and stderr (each cut to the last 20,000 characters). Files changed here are overwritten by the next push.
+Escape hatch. Prefer app_logs, app_restart, app_promote, pb_* and git push. Runs `sh -lc <command>` in the app's container and returns the exit code, stdout and stderr (each cut to the last 20,000 characters). A command that runs longer than 40 seconds goes on as a job: you get a job_id, and job_status returns the same result when it ends. Files changed here are overwritten by the next push.
 
 Hints: destructive, open world.
 

@@ -10,18 +10,22 @@ import { previewIndexFile } from "../git/post-receive.js";
 import type { RepoStore } from "../git/repos.js";
 import type { CaddyAdmin } from "../routing/caddy.js";
 import { APP_LABEL, type ContainerRuntime, type ExecResult } from "../runtime/types.js";
-import { ensureImage, type TemplateRegistry } from "../templates/registry.js";
+import { ensureImage, type Template, type TemplateRegistry } from "../templates/registry.js";
 import { AgentClient } from "./agent-client.js";
+import { aborted, JobFailure, NO_JOB, type JobContext } from "../jobs/types.js";
+import { AppLocks } from "./locks.js";
 import { appPaths, containerName } from "./paths.js";
 import { allocatePorts } from "./ports.js";
 import { openTerminal, type Terminal } from "./terminal.js";
 
 export const DEFAULT_TEMPLATE = "web-pocketbase";
 const HEALTHY_TIMEOUT_MS = 300_000;
+const AGENT_UP_TIMEOUT_MS = 60_000;
+const FAILURE_LOG_LINES = 200;
 
 export class AppError extends Error {
   constructor(
-    readonly status: 400 | 404 | 409 | 500,
+    readonly status: 400 | 404 | 409 | 429 | 500,
     message: string,
   ) {
     super(message);
@@ -56,6 +60,9 @@ type AppRow = typeof apps.$inferSelect;
 
 /** Creates, runs and deletes apps: container, directories, routes and DB row. */
 export class AppService {
+  /** Serialises port allocation with the insert that claims the ports. */
+  private readonly allocation = new AppLocks();
+
   constructor(private readonly d: AppServiceDeps) {}
 
   list(): AppView[] {
@@ -74,14 +81,23 @@ export class AppService {
   }
 
   /**
-   * Insert the app and start provisioning. Returns once the row exists;
-   * `ready` settles when the app is running (or has failed, status `error`).
+   * `reserve` and `provision` in one go, without a job. Returns once the row
+   * exists; `ready` settles when the app is running, or was discarded.
    */
   async create(
     name: string,
     actor: string,
     templateId = DEFAULT_TEMPLATE,
   ): Promise<{ app: AppView; ready: Promise<void> }> {
+    const app = await this.reserve(name, actor, templateId);
+    const ready = this.provision(name, actor);
+    // Callers that do not await `ready` must not cause an unhandled rejection.
+    ready.catch(() => {});
+    return { app, ready };
+  }
+
+  /** Check the name and claim it with its ports (status `creating`). `provision` does the rest. */
+  async reserve(name: string, actor: string, templateId = DEFAULT_TEMPLATE): Promise<AppView> {
     if (!isValidAppName(name)) {
       throw new AppError(
         400,
@@ -89,9 +105,18 @@ export class AppService {
       );
     }
     if (this.row(name)) throw new AppError(409, `An app named "${name}" already exists.`);
-    const template = this.d.templates.get(templateId);
-    const ports = await allocatePorts(this.d.db, this.d.config.portRange);
+    const template = this.d.templates.list().find((t) => t.id === templateId);
+    if (!template) {
+      const known = this.d.templates.list().map((t) => t.id).join(", ");
+      throw new AppError(400, `Unknown template "${templateId}". Available: ${known}.`);
+    }
+    await this.allocation.run("ports", () => this.insertRow(name, template));
+    audit(this.d.db, actor, "app.create", name, { template: template.id, version: template.version });
+    return this.view(this.mustRow(name));
+  }
 
+  private async insertRow(name: string, template: Template): Promise<void> {
+    const ports = await allocatePorts(this.d.db, this.d.config.portRange);
     const agentToken = randomToken(32);
     const pbPassword = randomToken(18);
     try {
@@ -117,15 +142,40 @@ export class AppService {
       }
       throw err;
     }
-    audit(this.d.db, actor, "app.create", name, { template: template.id, version: template.version });
+  }
 
-    const ready = this.provision(name).catch((err: unknown) => {
-      this.setStatus(name, "error", (err as Error).message);
-      throw err;
-    });
-    // Callers that do not await `ready` must not cause an unhandled rejection.
-    ready.catch(() => {});
-    return { app: this.view(this.mustRow(name)), ready };
+  /**
+   * Set up a reserved app until it serves. On failure or cancel everything is
+   * removed again, so the name is free; the error carries the log tail.
+   */
+  async provision(name: string, actor: string, job: JobContext = NO_JOB): Promise<void> {
+    try {
+      await this.setUp(name, job);
+    } catch (err) {
+      const message = job.signal.aborted ? "Cancelled; the app was removed." : (err as Error).message;
+      const logTail = await this.recentLogs(name);
+      audit(this.d.db, actor, "app.create_failed", name, { error: message });
+      await this.discard(name);
+      throw new JobFailure(message, { logTail });
+    }
+  }
+
+  /** Remove every trace of an app that was never finished. If that fails, the row stays, as `error`. */
+  async discard(name: string): Promise<void> {
+    try {
+      await this.removeAll(name);
+    } catch (err) {
+      this.setStatus(name, "error", `Could not clean up after a failed create: ${(err as Error).message}. Delete the app.`);
+    }
+  }
+
+  private async recentLogs(name: string): Promise<string | null> {
+    try {
+      const { lines } = await this.agent(name).logs({ source: "all", tail: FAILURE_LOG_LINES });
+      return lines.map((l) => `[${l.source}] ${l.text}`).join("\n") || null;
+    } catch {
+      return null; // It failed before there was an agent to ask.
+    }
   }
 
   async start(name: string, actor: string): Promise<AppView> {
@@ -141,6 +191,7 @@ export class AppService {
       await this.waitHealthy(name);
       await this.d.caddy.upsertAppRoutes(this.routed(row));
       this.setStatus(name, "running", null);
+      await this.resync(name);
     } catch (err) {
       this.setStatus(name, "error", (err as Error).message);
       throw err;
@@ -188,10 +239,52 @@ export class AppService {
     return this.start(name, actor);
   }
 
+  /**
+   * Tell the agent which commit the preview has. An agent that just started
+   * does not know, and would report the app as not synced until the next push.
+   */
+  async resync(name: string): Promise<void> {
+    const commit = this.get(name)?.previewCommit;
+    if (!commit) return;
+    try {
+      await this.agent(name).sync(commit);
+    } catch (err) {
+      console.warn(`[manager] could not sync ${name} after a start: ${(err as Error).message}`);
+    }
+  }
+
+  /**
+   * Restart a running app's container to end whatever runs inside, and wait
+   * for its agent. Does nothing if the app is not meant to be running.
+   */
+  async bounce(name: string): Promise<void> {
+    if (this.get(name)?.status !== "running") return;
+    await this.d.runtime.stop(containerName(name), 15);
+    await this.d.runtime.start(containerName(name));
+    const deadline = Date.now() + AGENT_UP_TIMEOUT_MS;
+    for (;;) {
+      try {
+        await this.agent(name).status();
+        break;
+      } catch (err) {
+        if (Date.now() > deadline) throw err;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+    await this.resync(name);
+  }
+
   /** Remove the container, routes, files and DB rows (grants, tokens, promotions and backups cascade). */
   async delete(name: string, actor: string): Promise<void> {
-    this.mustRow(name);
+    if (this.mustRow(name).status === "creating") {
+      throw new AppError(409, `App "${name}" is still being created; cancel that first.`);
+    }
     this.setStatus(name, "deleting", null);
+    await this.removeAll(name);
+    audit(this.d.db, actor, "app.delete", name);
+  }
+
+  private async removeAll(name: string): Promise<void> {
     await this.d.runtime.remove(containerName(name));
     await this.d.caddy.removeAppRoutes(name).catch((err: unknown) => {
       // Routes to a deleted app only 502; do not block deletion on Caddy being down.
@@ -200,7 +293,6 @@ export class AppService {
     rmSync(appPaths(this.d.config.dataDir, name).root, { recursive: true, force: true });
     this.d.repos.remove(name);
     this.d.db.delete(apps).where(eq(apps.name, name)).run();
-    audit(this.d.db, actor, "app.delete", name);
   }
 
   /**
@@ -209,13 +301,18 @@ export class AppService {
    * PocketBase answers through the live port. A spawned process is not yet
    * a listening one.
    */
-  async waitHealthy(name: string, timeoutMs = HEALTHY_TIMEOUT_MS): Promise<agentApi.StatusResponse> {
+  async waitHealthy(
+    name: string,
+    timeoutMs = HEALTHY_TIMEOUT_MS,
+    signal: AbortSignal = NO_JOB.signal,
+  ): Promise<agentApi.StatusResponse> {
     const agent = this.agent(name);
     const row = this.mustRow(name);
     const deadline = Date.now() + timeoutMs;
     let last: agentApi.StatusResponse | null = null;
     let lastErr: Error | null = null;
     while (Date.now() < deadline) {
+      signal.throwIfAborted();
       try {
         last = await agent.status();
         lastErr = null;
@@ -260,13 +357,14 @@ export class AppService {
     this.d.db.update(apps).set({ status, statusDetail: detail }).where(eq(apps.name, name)).run();
   }
 
-  private async provision(name: string): Promise<void> {
+  private async setUp(name: string, job: JobContext): Promise<void> {
     const row = this.mustRow(name);
     const template = this.d.templates.get(row.template);
     const paths = appPaths(this.d.config.dataDir, name);
     for (const dir of [paths.src, paths.pbData, paths.live, paths.build]) mkdirSync(dir, { recursive: true });
 
-    // No app row existed before create(), so any repo here is a leftover from a crash.
+    job.step("repository");
+    // No app row existed before reserve(), so any repo here is a leftover from a crash.
     this.d.repos.remove(name);
     const seed = await this.d.repos.init(
       name,
@@ -276,7 +374,16 @@ export class AppService {
     await this.d.repos.checkout(name, seed, paths.src, previewIndexFile(this.d.config.dataDir, name));
     this.setPreviewCommit(name, seed);
 
-    await ensureImage(this.d.runtime, template);
+    job.signal.throwIfAborted();
+    job.step("image");
+    // The first build takes minutes and cannot be stopped; on cancel, leave it to finish for the next app.
+    const building = ensureImage(this.d.runtime, template);
+    const cancel = aborted(job.signal);
+    building.catch(() => {});
+    await Promise.race([building, cancel.promise]).finally(cancel.dispose);
+    job.signal.throwIfAborted();
+
+    job.step("container");
     const cname = containerName(name);
     await this.d.runtime.remove(cname);
     await this.d.runtime.createContainer({
@@ -304,9 +411,12 @@ export class AppService {
       labels: { [APP_LABEL]: name },
     });
     await this.d.runtime.start(cname);
-    await this.waitHealthy(name);
+    job.step("dependencies and first start");
+    await this.waitHealthy(name, HEALTHY_TIMEOUT_MS, job.signal);
     await this.d.caddy.upsertAppRoutes(this.routed(row));
+    job.signal.throwIfAborted();
     this.setStatus(name, "running", null);
+    await this.resync(name);
   }
 
   private row(name: string): AppRow | undefined {

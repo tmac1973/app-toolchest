@@ -1,4 +1,6 @@
 import type { agentApi } from "@toolchest/shared";
+import type { PromotionView } from "../apps/releases.js";
+import type { JobView } from "../jobs/service.js";
 
 /** Keep the end of `s` (where errors usually are), with a note about what was cut. */
 export function truncateTail(s: string, max: number): string {
@@ -31,5 +33,30 @@ export function jobSummary(job: agentApi.Job | null, logLines = 50) {
     startedAt: job.startedAt ? new Date(job.startedAt).toISOString() : null,
     finishedAt: job.finishedAt ? new Date(job.finishedAt).toISOString() : null,
     logTail: lastLines(job.logTail, logLines).join("\n"),
+  };
+}
+
+export function promotionOut(p: PromotionView, withLog = false) {
+  return {
+    id: p.id,
+    commit: p.commit,
+    status: p.status,
+    backup: p.backupName,
+    createdAt: p.createdAt.toISOString(),
+    ...(withLog && p.logTail ? { logTail: truncateTail(p.logTail, 8_000) } : {}),
+  };
+}
+
+/** A manager job as `job_status` reports it. */
+export function jobOut(j: JobView) {
+  return {
+    job_id: j.id,
+    type: j.type,
+    app: j.appName,
+    status: j.status,
+    step: j.step,
+    result: j.result,
+    error: j.error,
+    ...(j.logTail && j.status !== "succeeded" ? { log_tail: truncateTail(j.logTail, 8_000) } : {}),
   };
 }

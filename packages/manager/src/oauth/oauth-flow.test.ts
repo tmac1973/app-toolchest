@@ -188,6 +188,21 @@ describe("authorization code flow", () => {
     expect(getGrants(deps.db, clientId)).toEqual({ createApps: true, apps: new Set(["beta"]) });
   });
 
+  it("offers the access of an earlier client with the same name, but ticks nothing", async () => {
+    const first = await register("Haruspex <x>");
+    await decide(await authorize(first, pkce().challenge), { decision: "approve", app: ["beta"], create_apps: "on" });
+    const page = async (clientId: string) => {
+      const id = await authorize(clientId, pkce().challenge);
+      return (await fetch(`${base}/oauth/consent?request=${id}`, { headers: { cookie } })).text();
+    };
+    const again = await page(await register("Haruspex <x>"));
+    expect(again).toContain("Previously allowed for Haruspex &lt;x&gt;");
+    expect(again).toContain("create new apps, beta");
+    expect(again).toContain("Select these");
+    expect(again).not.toContain("checked");
+    expect(await page(await register("Somebody else"))).not.toContain("Previously allowed");
+  });
+
   it("refuses tokens for a different resource", async () => {
     const clientId = await register();
     const q = new URLSearchParams({
