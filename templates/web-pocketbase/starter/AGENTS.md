@@ -123,6 +123,6 @@ Then `{ "app": "my-app", "path": "/notes", "session": "alice" }` shows the page 
 - `app_status`: container, processes, preview and live URLs, preview commit, live commit.
 - `preview_url`: the preview and live URLs to share with the user.
 - `app_restart`: restart `vite`, `pocketbase`, `caddy`, or `all` if something is stuck.
-- `app_exec`: run a shell command in the container (`cwd` defaults to `/app/src`). Last resort.
+- `app_exec`: run a shell command in the container (`cwd` defaults to `/app/src`). Last resort. The owner can switch it off; then the tool is not listed, and everything else works as described here.
 
 Tools that usually finish quickly (`app_exec`, `app_restart`, `app_backup`, `app_rollback`) also return a `job_id` if they take longer than 40 seconds. Follow it with `job_status`.

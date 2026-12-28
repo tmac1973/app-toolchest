@@ -25,7 +25,7 @@ const FAILURE_LOG_LINES = 200;
 
 export class AppError extends Error {
   constructor(
-    readonly status: 400 | 404 | 409 | 429 | 500,
+    readonly status: 400 | 403 | 404 | 409 | 429 | 500,
     message: string,
   ) {
     super(message);
@@ -59,6 +59,9 @@ export interface AppServiceDeps {
 type AppRow = typeof apps.$inferSelect;
 
 /** Creates, runs and deletes apps: container, directories, routes and DB row. */
+/** Shown wherever the owner has switched shell access off. */
+export const SHELL_OFF = "Shell access to app containers is switched off (allowExec = false).";
+
 export class AppService {
   /** Serialises port allocation with the insert that claims the ports. */
   private readonly allocation = new AppLocks();
@@ -216,9 +219,7 @@ export class AppService {
    * container kills the command itself, not only our wait for it.
    */
   async exec(name: string, command: string, opts: { cwd?: string; timeoutSec: number }): Promise<ExecResult> {
-    const view = this.get(name);
-    if (!view) throw new AppError(404, `No app named "${name}".`);
-    if (view.status !== "running") throw new AppError(409, `App "${name}" is ${view.status}; start it first.`);
+    this.requireShell(name);
     const cmd = ["timeout", "-k", "5", String(opts.timeoutSec), "sh", "-lc", command];
     return this.d.runtime.exec(containerName(name), cmd, {
       ...(opts.cwd ? { cwd: opts.cwd } : {}),
@@ -228,10 +229,16 @@ export class AppService {
 
   /** An interactive login shell in a running app's container, for the web terminal. */
   async openTerminal(name: string): Promise<Terminal> {
+    this.requireShell(name);
+    return openTerminal(this.d.runtime, containerName(name));
+  }
+
+  /** Every way to a shell passes here, so `allowExec = false` holds whatever a route forgets. */
+  private requireShell(name: string): void {
+    if (!this.d.config.allowExec) throw new AppError(403, SHELL_OFF);
     const view = this.get(name);
     if (!view) throw new AppError(404, `No app named "${name}".`);
     if (view.status !== "running") throw new AppError(409, `App "${name}" is ${view.status}; start it first.`);
-    return openTerminal(this.d.runtime, containerName(name));
   }
 
   async restart(name: string, actor: string): Promise<AppView> {

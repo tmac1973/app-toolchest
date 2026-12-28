@@ -2,7 +2,7 @@
 
 # MCP tools
 
-App Toolchest's MCP server has 23 tools. A connection sees all of them, but tools that take an `app` only work for apps the connection was granted, and `apps_create` needs the **Create apps** grant.
+App Toolchest's MCP server has 23 tools. A connection sees all of them, but tools that take an `app` only work for apps the connection was granted, and `apps_create` needs the **Create apps** grant. `app_exec` is missing if the owner has switched shell access off (`allowExec = false`).
 
 ## Server instructions
 

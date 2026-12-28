@@ -14,7 +14,7 @@ The MVP ships one opinionated template: **Vite + TypeScript** on the front, **Po
 - **A git remote per app.** Every push to `main` updates the app's preview at `http://<app>-preview.localhost:8080`.
 - **Preview and live.** `app_promote` backs up the data, builds the commit and switches `http://<app>.localhost:8080` only if the build passes. `app_rollback` puts the previous build back.
 - **Tools that let the agent see its work:** screenshots and console errors from headless Chromium, logs from every process, PocketBase schema and records.
-- **An escape hatch** (a web terminal and `app_exec`) for the rare case the typed tools don't cover. Both are audited.
+- **An escape hatch** (a web terminal and `app_exec`) for the rare case the typed tools don't cover. Both are audited, and you can switch them off.
 
 ## Quick start
 
@@ -45,6 +45,7 @@ The full documentation is at **<https://tmac1973.github.io/app-toolchest/>**. Th
 - [Connecting a coding harness](docs/connect-harness.md): Claude Code, other MCP clients, grants, auditing
 - [LAN access](docs/lan-access.md): reaching the UI and apps from other devices
 - [Configuration](docs/configuration.md): every setting
+- [Trust model](docs/trust-model.md): what a connected agent can do, and what the container does and does not protect
 - [The web-pocketbase template](docs/templates/web-pocketbase.md): what's in an app
 - [MCP tools](docs/reference/mcp-tools.md): every tool, generated from the server
 - [Architecture](docs/architecture.md): how the pieces fit together

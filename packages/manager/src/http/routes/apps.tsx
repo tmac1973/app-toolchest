@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { and, desc, eq, like } from "drizzle-orm";
-import { AppError } from "../../apps/service.js";
+import { AppError, SHELL_OFF } from "../../apps/service.js";
 import { audit } from "../../audit.js";
 import { auditLog } from "../../db/schema.js";
 import { startBackup, startCreate, startPromote, startRestore, startRollback } from "../../jobs/operations.js";
@@ -97,7 +97,7 @@ async function detailOr404(
   if (!app) return notFound(c, name);
   const [git, live] = await Promise.all([gitSection(c, name, extra.newToken), liveSection(c, name)]);
   return c.html(
-    <AppDetailPage app={app} csrf={c.var.csrfToken} error={error} git={git} live={live} {...pageJobs(c, name)} />,
+    <AppDetailPage app={app} csrf={c.var.csrfToken} error={error} git={git} live={live} shell={c.var.deps.config.allowExec} {...pageJobs(c, name)} />,
     status,
   );
 }
@@ -125,6 +125,7 @@ appRoutes.get("/apps/:name/terminal", (c) => {
   if (!c.var.deps.apps.get(name)) {
     return notFound(c, name);
   }
+  if (!c.var.deps.config.allowExec) return c.text(SHELL_OFF, 403);
   return c.html(<TerminalPage app={name} />);
 });
 

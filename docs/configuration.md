@@ -17,10 +17,11 @@ After changing the file, run `scripts/install.sh` again. It re-reads the config,
 | `publicUrl` | `TC_PUBLIC_URL` | `http://localhost:8080` | The URL you open in a browser. It is also the OAuth issuer that MCP clients use, and the origin the web terminal accepts. |
 | `appDomain` | `TC_APP_DOMAIN` | `localhost` | Apps are served at `<app>.<appDomain>` and `<app>-preview.<appDomain>`. |
 | `caddyPort` | `TC_CADDY_PORT` | `8080` | The HTTP port of the host Caddy, for the manager and every app. |
-| `caddyAdmin` | `TC_CADDY_ADMIN` | `http://127.0.0.1:2019` | The host Caddy's admin API. The manager adds and removes app routes through it. |
+| `caddyAdmin` | `TC_CADDY_ADMIN` | `http://127.0.0.1:2019` | The host Caddy's admin API. The manager adds and removes app routes through it. It must be on this machine (`localhost`, `127.x.x.x` or `[::1]`), because that API has no login. |
 | `portRange` | `TC_PORT_RANGE` | `41000-41999` | Host ports for app containers, three per app (preview, live, agent), all bound to `127.0.0.1`. |
 | `lanHost` | `TC_LAN_HOST` | not set | A host name for reaching the UI and apps from other devices. Setting it also makes Caddy listen on all interfaces. See [LAN access](./lan-access). |
 | `podmanSocket` | `TC_PODMAN_SOCKET` | `$XDG_RUNTIME_DIR/podman/podman.sock` | The rootless Podman API socket. The installer turns on `podman.socket`, which creates it. |
+| `allowExec` | `TC_ALLOW_EXEC` | `true` | Whether there is shell access to app containers. `false` removes the `app_exec` tool and the web terminal. Clients still run code by pushing it: see the [trust model](./trust-model#switching-off-shell-access). The environment variable takes `true`, `false`, `1` or `0`. |
 
 `~` at the start of `dataDir` and `podmanSocket` means your home directory.
 

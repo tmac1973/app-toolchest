@@ -37,6 +37,7 @@ export default defineConfig({
           { text: "Configuration", link: "/configuration" },
           { text: "Connecting a coding harness", link: "/connect-harness" },
           { text: "LAN access", link: "/lan-access" },
+          { text: "Trust model", link: "/trust-model" },
         ],
       },
       {

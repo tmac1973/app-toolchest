@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import type { UpgradeWebSocket, WSContext } from "hono/ws";
 import { z } from "zod";
-import { AppError } from "../../apps/service.js";
+import { AppError, SHELL_OFF } from "../../apps/service.js";
 import type { Terminal } from "../../apps/terminal.js";
 import { audit } from "../../audit.js";
 import type { Config } from "../../config.js";
@@ -36,6 +36,7 @@ export function terminalWsRoutes(upgradeWebSocket: UpgradeWebSocket): Hono<AppEn
       if (!c.var.session) return c.text("Log in first.", 401);
       const origin = c.req.header("origin");
       if (!origin || !uiOrigins(c.var.deps.config).includes(origin)) return c.text("Origin not allowed.", 403);
+      if (!c.var.deps.config.allowExec) return c.text(SHELL_OFF, 403);
       const app = c.var.deps.apps.get(c.req.param("app"));
       if (!app) return c.text("No such app.", 404);
       if (app.status !== "running") return c.text(`App is ${app.status}.`, 409);

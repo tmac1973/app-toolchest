@@ -306,6 +306,24 @@ describe("MCP runtime tools", () => {
     expect((await call("app_exec", { app: "alpha", command: "true", timeout_sec: 601 })).isError).toBe(true);
   });
 
+  it("app_exec is gone from the tools and the instructions when the owner switched it off", async () => {
+    const { accessToken } = await issueTestToken(deps, { apps: ["alpha"] });
+    expect(client.getInstructions()).toContain("app_exec");
+    deps.config.allowExec = false;
+    try {
+      const c = await connect(accessToken);
+      const names = (await c.listTools()).tools.map((t) => t.name);
+      expect(names).not.toContain("app_exec");
+      expect(names).toContain("app_logs");
+      expect(c.getInstructions()).not.toContain("app_exec");
+      expect(c.getInstructions()).toContain("app_promote publishes main");
+      expect((await call("app_exec", { app: "alpha", command: "true" }, c).catch(() => ({ isError: true }))).isError).toBe(true);
+      await c.close();
+    } finally {
+      deps.config.allowExec = true;
+    }
+  });
+
   it("app_exec on a stopped app explains why", async () => {
     const res = await call("app_exec", { app: "gamma", command: "true" });
     expect(res.isError).toBe(true);

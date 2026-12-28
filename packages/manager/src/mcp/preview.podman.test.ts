@@ -11,7 +11,7 @@ import { containerName } from "../apps/paths.js";
 import { gitEnv } from "../git/git.js";
 import { freePort, issueTestToken, makeDeps, startManager, startTestCaddy, type TestDeps } from "../testing/stack.test-helper.js";
 
-/** preview_* tools through MCP against a real app behind a real Caddy. Git runs async (see mcp-runtime.podman.test.ts). */
+/** preview_* tools through MCP against a real app behind a real Caddy. Git runs async (see mcp-runtime.podman.test.ts). Shell access is off here, to prove the normal work does not need it. */
 
 const NAME = `v${process.pid}`;
 const LONG = { timeout: 300_000 };
@@ -30,6 +30,13 @@ async function call(name: string, args: Record<string, unknown>) {
   if (res.isError) throw new Error(`${name} failed: ${text}`);
   const image = res.content.find((c) => c.type === "image");
   return { json: JSON.parse(text) as Record<string, unknown>, png: image ? Buffer.from(image.data, "base64") : null, image };
+}
+
+async function finish(started: { json: Record<string, unknown> }): Promise<Record<string, unknown>> {
+  for (;;) {
+    const { json } = await call("job_status", { job_id: started.json.job_id });
+    if (json.status !== "queued" && json.status !== "running") return json;
+  }
 }
 
 const git = (...args: string[]) =>
@@ -69,6 +76,7 @@ beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "tc-preview-"));
   const port = await freePort();
   deps = makeDeps({
+    TC_ALLOW_EXEC: "0",
     TC_DATA_DIR: join(root, "data"),
     TC_LISTEN: `127.0.0.1:${port}`,
     TC_PUBLIC_URL: `http://127.0.0.1:${port}`,
@@ -84,10 +92,7 @@ beforeAll(async () => {
       requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
     }),
   );
-  const { job_id } = (await call("apps_create", { name: NAME })).json;
-  let status: unknown = "running";
-  while (status === "running") status = (await call("job_status", { job_id })).json.status;
-  expect(status).toBe("succeeded");
+  expect((await finish(await call("apps_create", { name: NAME }))).status).toBe("succeeded");
   const conn = (await call("app_connect", { app: NAME })).json as { clone_command: string };
   await run("sh", ["-c", conn.clone_command], { cwd: root, env: gitEnv() });
   work = join(root, NAME);
@@ -165,6 +170,17 @@ describe("preview tools against a real app", () => {
 
       const fresh = await call("preview_console", { app: NAME });
       expect(fresh.json.title).toBe("Signed out");
+    },
+    LONG.timeout,
+  );
+
+  it(
+    "promotes with shell access switched off",
+    async () => {
+      expect((await client.listTools()).tools.map((t) => t.name)).not.toContain("app_exec");
+      expect(await finish(await call("app_promote", { app: NAME }))).toMatchObject({ status: "succeeded" });
+      const live = await call("preview_screenshot", { app: NAME, target: "live" });
+      expect(live.json).toMatchObject({ ok: true, title: "Signed out" });
     },
     LONG.timeout,
   );
