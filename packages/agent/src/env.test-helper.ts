@@ -38,7 +38,7 @@ export interface TestEnv {
 /** A temp `/app` layout, fake binaries, and an Agent wired to them (not booted). */
 export async function makeEnv(opts: { withSource?: boolean } = {}): Promise<TestEnv> {
   const root = mkdtempSync(join(tmpdir(), "tc-agent-"));
-  const dirs = { src: join(root, "src"), live: join(root, "live"), build: join(root, "build"), pb: join(root, "pb_data") };
+  const dirs = { src: join(root, "src"), live: join(root, "live"), build: join(root, "build"), pb: join(root, "pb_data"), preview: join(root, "pb_data_preview") };
   for (const d of Object.values(dirs)) mkdirSync(d, { recursive: true });
   if (opts.withSource ?? true) writeSource(dirs.src);
 
@@ -51,7 +51,9 @@ export async function makeEnv(opts: { withSource?: boolean } = {}): Promise<Test
     TC_LIVE_DIR: dirs.live,
     TC_BUILD_DIR: dirs.build,
     TC_PB_DATA: dirs.pb,
-    TC_PB_HTTP: `127.0.0.1:${await freePort()}`,
+    TC_PB_PREVIEW_DATA: dirs.preview,
+    TC_PB_PREVIEW_HTTP: `127.0.0.1:${await freePort()}`,
+    TC_PB_LIVE_HTTP: `127.0.0.1:${await freePort()}`,
     TC_PB_SUPERUSER_EMAIL: "admin@test.toolchest.local",
     TC_PB_SUPERUSER_PASSWORD: "p".repeat(24),
     TC_PB_BIN: fixture("fake-pb.mjs"),

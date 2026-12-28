@@ -4,7 +4,7 @@ import { and, desc, eq, like } from "drizzle-orm";
 import { AppError, isBusy, SHELL_OFF } from "../../apps/service.js";
 import { audit } from "../../audit.js";
 import { auditLog } from "../../db/schema.js";
-import { startBackup, startCreate, startPromote, startRestore, startRollback, startUpgrade } from "../../jobs/operations.js";
+import { startBackup, startCopyData, startCreate, startPromote, startRestore, startRollback, startUpgrade } from "../../jobs/operations.js";
 import type { JobView } from "../../jobs/service.js";
 import { createGitToken, listGitTokens, revokeGitToken } from "../../git/tokens.js";
 import {
@@ -50,7 +50,7 @@ async function gitSection(c: Context<AppEnv>, name: string, newToken?: string): 
 }
 
 async function liveSection(c: Context<AppEnv>, name: string): Promise<LiveSection> {
-  const { releases, backups } = c.var.deps;
+  const { apps, releases, backups } = c.var.deps;
   let list: Awaited<ReturnType<typeof backups.list>>;
   try {
     list = await backups.list(name);
@@ -58,7 +58,13 @@ async function liveSection(c: Context<AppEnv>, name: string): Promise<LiveSectio
     // The agent may be briefly unreachable (e.g. restarting); fall back to records.
     list = { live: false, backups: [] };
   }
-  return { promotions: releases.list(name), backups: list.backups, backupsLive: list.live };
+  const features = list.live ? await apps.agent(name).status().then((s) => s.features, () => []) : [];
+  return {
+    promotions: releases.list(name),
+    backups: list.backups,
+    backupsLive: list.live,
+    splitData: features.includes("split-data"),
+  };
 }
 
 const ADMIN = { actor: "admin" };
@@ -245,6 +251,17 @@ appRoutes.post("/apps/:name/backups/restore", async (c) => {
   if (body.confirm !== name) return detailOr404(c, name, `Type "${name}" exactly to confirm the restore.`, 400);
   try {
     return toJob(c, name, startRestore(c.var.deps, ADMIN, name, backup));
+  } catch (err) {
+    return detailOr404(c, name, (err as Error).message, errorStatus(err));
+  }
+});
+
+appRoutes.post("/apps/:name/copy-data", async (c) => {
+  const name = c.req.param("name");
+  const body = await c.req.parseBody();
+  if (body.confirm !== "replace") return detailOr404(c, name, "Tick the box to confirm that the preview data is replaced.", 400);
+  try {
+    return toJob(c, name, await startCopyData(c.var.deps, ADMIN, name));
   } catch (err) {
     return detailOr404(c, name, (err as Error).message, errorStatus(err));
   }

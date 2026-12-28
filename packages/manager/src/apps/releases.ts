@@ -1,4 +1,4 @@
-import { mkdtempSync, readlinkSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
@@ -16,6 +16,8 @@ import { AppError, notRunning, type AppService } from "./service.js";
 export const KEEP_RELEASES = 5;
 const BUILD_TIMEOUT_MS = 10 * 60_000;
 const ACTIVATE_TIMEOUT_MS = 60_000;
+/** With separate live data, going live copies that data and runs migrations on it, and stopping puts it back. */
+const ACTIVATE_DATA_TIMEOUT_MS = 10 * 60_000;
 /** How long a job we told to stop may take before the container is restarted. */
 const STOP_TIMEOUT_MS = 60_000;
 const LOG_TAIL_LINES = 200;
@@ -88,6 +90,8 @@ export class ReleaseService {
    * to it. If anything fails before the switch, live stays as it was. Once a
    * promotion is recorded this does not throw: the outcome is what the agent
    * really serves, even if a cancel or timeout came just too late.
+   * With separate live data the switch also migrates that data, and a switch
+   * that fails puts it back.
    */
   async promote(app: string, actor: string, ref: string = MAIN, job: JobContext = NO_JOB): Promise<PromoteResult> {
     const sha = await this.resolve(app, ref);
@@ -101,7 +105,7 @@ export class ReleaseService {
     const buildDir = this.buildDir(app, sha);
     let step: PromoteStep = hasData ? "backup" : "build";
     /** The agent job that may still switch live, and whether it can be cancelled. */
-    let pending: { id: string; cancellable: boolean } | null = null;
+    let pending: { id: string; cancellable: boolean; stopTimeoutMs?: number } | null = null;
     /** From here on, only looking at what is served can tell whether live switched. */
     let mayBeLive = false;
     let last: Job | null = null;
@@ -132,7 +136,9 @@ export class ReleaseService {
 
       // 2. Check the commit out into build/<sha> (bind-mounted at /app/build) and build it there.
       enter("build");
-      const separate = (await agent.status()).features.includes("build-only");
+      const { features } = await agent.status();
+      const separate = features.includes("build-only");
+      const split = features.includes("split-data");
       const indexDir = mkdtempSync(join(tmpdir(), "tc-build-index-"));
       try {
         rmSync(buildDir, { recursive: true, force: true });
@@ -149,9 +155,9 @@ export class ReleaseService {
       if (separate) {
         enter("activate");
         mayBeLive = true;
-        const activateId = await agent.activate(sha, KEEP_RELEASES);
-        pending = { id: activateId, cancellable: true };
-        done = check(await this.watch(agent, activateId, ACTIVATE_TIMEOUT_MS, job.signal));
+        const activateId = await agent.activate(sha, "promote", KEEP_RELEASES);
+        pending = { id: activateId, cancellable: true, ...(split ? { stopTimeoutMs: ACTIVATE_DATA_TIMEOUT_MS } : {}) };
+        done = check(await this.watch(agent, activateId, split ? ACTIVATE_DATA_TIMEOUT_MS : ACTIVATE_TIMEOUT_MS, job.signal));
       }
       return this.recordLive(app, actor, promotionId, sha, done);
     } catch (err) {
@@ -159,7 +165,10 @@ export class ReleaseService {
       if (mayBeLive && (await this.servedCommit(app, agent)) === sha) {
         return this.recordLive(app, actor, promotionId, sha, last);
       }
-      return this.fail(app, actor, promotionId, step, (err as Error).message, last, job.signal.aborted);
+      // A cancelled activation that still failed could not put live back; that must not look like a clean cancel.
+      const stuck = (step as PromoteStep) === "activate" && job.signal.aborted && last?.status === "failed";
+      const reason = stuck ? `Cancelled, but ${last?.error}` : (err as Error).message;
+      return this.fail(app, actor, promotionId, step, reason, last, job.signal.aborted && !stuck);
     } finally {
       rmSync(buildDir, { recursive: true, force: true, maxRetries: 3 });
     }
@@ -193,7 +202,7 @@ export class ReleaseService {
 
   /**
    * Point live back at an earlier promoted build (default: the newest one
-   * that is not live now). Code only; data is not touched.
+   * that is not live now). Data is not put back and migrations are not undone.
    */
   async rollback(app: string, actor: string, promotionId?: number): Promise<PromotionView> {
     const view = this.requireRunning(app);
@@ -212,7 +221,7 @@ export class ReleaseService {
     }
 
     const agent = this.agentFor(app);
-    const job = await agent.waitJob(await agent.activate(target.commit));
+    const job = await agent.waitJob(await agent.activate(target.commit, "rollback"));
     if (job.status !== "succeeded") {
       if (/does not exist/.test(job.error ?? "")) {
         this.d.db.update(promotions).set({ status: "expired" }).where(eq(promotions.id, target.id)).run();
@@ -280,7 +289,7 @@ export class ReleaseService {
     app: string,
     agent: ReleaseAgent,
     commit: string,
-    job: { id: string; cancellable: boolean },
+    job: { id: string; cancellable: boolean; stopTimeoutMs?: number },
   ): Promise<Job | null> {
     try {
       if (job.cancellable) await agent.cancelJob(job.id);
@@ -289,7 +298,7 @@ export class ReleaseService {
       // Not reachable, or files changing under us; waiting tells.
     }
     try {
-      const ended = await agent.waitJob(job.id, this.d.stopTimeoutMs ?? STOP_TIMEOUT_MS);
+      const ended = await agent.waitJob(job.id, this.d.stopTimeoutMs ?? job.stopTimeoutMs ?? STOP_TIMEOUT_MS);
       if (isFinished(ended.status)) return ended;
     } catch (err) {
       if (err instanceof AgentError && err.status === 404) return null; // The agent restarted: the job is gone.
@@ -305,8 +314,15 @@ export class ReleaseService {
     try {
       return (await agent.status()).liveCommit;
     } catch {
+      const { live } = appPaths(this.d.dataDir, app);
       try {
-        return basename(readlinkSync(join(appPaths(this.d.dataDir, app).live, "current")));
+        // An unfinished activation: the agent goes back to `from` when it starts.
+        return (JSON.parse(readFileSync(join(live, ".activating"), "utf8")) as { from: string | null }).from;
+      } catch {
+        // None; `current` is what is served.
+      }
+      try {
+        return basename(readlinkSync(join(live, "current")));
       } catch {
         return null;
       }

@@ -288,13 +288,29 @@ describe("MCP runtime tools", () => {
   it("pb_records passes paging and caps per_page at 100", async () => {
     const res = await call("pb_records", { app: "alpha", collection: "notes", filter: "title != ''", sort: "-created", per_page: 5 });
     expect(res.json).toMatchObject({ totalItems: 1, items: [{ id: "r1" }] });
-    expect(seen[0]?.route).toBe(`GET /pb/records?collection=notes&page=1&perPage=5&filter=title+%21%3D+%27%27&sort=-created`);
+    expect(seen[0]?.route).toBe(`GET /pb/records?target=preview&collection=notes&page=1&perPage=5&filter=title+%21%3D+%27%27&sort=-created`);
     expect((await call("pb_records", { app: "alpha", collection: "notes", per_page: 101 })).isError).toBe(true);
     expect((await call("pb_records", { app: "alpha", collection: "../x" })).isError).toBe(true);
   });
 
   it("pb_migrations returns applied and pending", async () => {
     expect((await call("pb_migrations", { app: "alpha" })).json).toEqual({ applied: ["1_a.js"], pending: ["2_b.js"] });
+  });
+
+  it("pb_* tools read live data on request", async () => {
+    seen.length = 0;
+    await call("pb_records", { app: "alpha", collection: "notes", target: "live" });
+    await call("pb_collections", { app: "alpha", target: "live" });
+    await call("pb_migrations", { app: "alpha", target: "live" });
+    expect(seen.map((r) => /target=(\w+)/.exec(r.route)?.[1])).toEqual(["live", "live", "live"]);
+    expect((await call("pb_collections", { app: "alpha", target: "both" })).isError).toBe(true);
+  });
+
+  it("app_status says whether a push can change live data", async () => {
+    const split = async (app: string) => ((await call("app_status", { app })).json as { split_data: boolean | null }).split_data;
+    expect(await split("alpha")).toBe(false); // An agent from before 2.0.0.
+    status = { ...status, features: ["cancel", "build-only", "split-data"] };
+    expect(await split("alpha")).toBe(true);
   });
 
   it("app_logs and app_restart take the names the app's agent reports", async () => {

@@ -6,13 +6,14 @@ export interface AppPaths extends Record<MountName, string> {
   root: string;
 }
 
-/** Host directories for an app: `<dataDir>/apps/<app>/{src,pb_data,live,build}`. */
+/** Host directories for an app: `<dataDir>/apps/<app>/{src,pb_data,…}`. */
 export function appPaths(dataDir: string, name: string): AppPaths {
   const root = join(dataDir, "apps", name);
   return {
     root,
     src: join(root, "src"),
     pb_data: join(root, "pb_data"),
+    pb_data_preview: join(root, "pb_data_preview"),
     live: join(root, "live"),
     build: join(root, "build"),
   };

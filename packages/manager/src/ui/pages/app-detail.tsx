@@ -4,6 +4,7 @@ import { canCancel, isActive, type JobView } from "../../jobs/service.js";
 import { isBusy, type AppView } from "../../apps/service.js";
 import type { CommitInfo } from "../../git/repos.js";
 import type { GitTokenInfo } from "../../git/tokens.js";
+import { compareVersions } from "../../templates/registry.js";
 import { ErrorNote, Layout } from "../layout.js";
 import { StatusBadge } from "./apps.js";
 
@@ -55,6 +56,7 @@ const JOB_NAMES: Record<JobView["type"], string> = {
   restart: "Process restart",
   exec: "Command",
   upgrade: "Upgrade",
+  "copy-data": "Copy to preview",
 };
 
 function progress(job: JobView): string {
@@ -285,6 +287,8 @@ export interface LiveSection {
   backups: BackupView[];
   /** False when the app is not running and backups come from records only. */
   backupsLive: boolean;
+  /** Whether preview and live have separate data. */
+  splitData: boolean;
 }
 
 function size(bytes: number | null): string {
@@ -327,7 +331,12 @@ function LiveCard({ app, csrf, git, live }: { app: AppView; csrf: string; git: G
       ) : (
         <p class="muted">Start the app to promote or roll back.</p>
       )}
-      <p class="muted">Promote backs up the data, runs npm run build, and switches live only if the build passes.</p>
+      <p class="muted">
+        Promote backs up the data, runs npm run build, and switches live only if the build passes.
+        {live.splitData &&
+          " It then applies new migrations to the live data. If the new version doesn't start, live goes back to the old one with its data."}{" "}
+        A rollback changes the code only: data stays as it is, and migrations are not undone.
+      </p>
 
       {live.promotions.length > 0 && (
         <>
@@ -355,7 +364,7 @@ function LiveCard({ app, csrf, git, live }: { app: AppView; csrf: string; git: G
                     </span>
                     {p.status === "failed" && p.logTail && (
                       <details>
-                        <summary>build log</summary>
+                        <summary>log</summary>
                         <pre class="detail">{p.logTail}</pre>
                       </details>
                     )}
@@ -388,7 +397,7 @@ function BackupsCard({ app, csrf, live }: { app: AppView; csrf: string; live: Li
     <section class="card">
       <h2>Backups</h2>
       <p class="muted">
-        The app's data. A backup is taken automatically before every promote.
+        {live.splitData ? "The live data." : "The app's data."} A backup is taken automatically before every promote.
         {!live.backupsLive && " The app is not running, so only recorded backups are listed."}
       </p>
       {live.backups.length === 0 ? (
@@ -429,7 +438,7 @@ function BackupsCard({ app, csrf, live }: { app: AppView; csrf: string; live: Li
             <form method="post" action={`/apps/${app.name}/backups/restore`} class="restore">
               <h3>Restore</h3>
               <p class="muted">
-                Replaces all current data in <strong>{app.name}</strong> with the backup. Data written since then is
+                Replaces all current {live.splitData ? "live data" : "data"} in <strong>{app.name}</strong> with the backup. Data written since then is
                 lost. Back up first if unsure.
               </p>
               <input type="hidden" name="_csrf" value={csrf} />
@@ -456,6 +465,27 @@ function BackupsCard({ app, csrf, live }: { app: AppView; csrf: string; live: Li
   );
 }
 
+function PreviewDataCard({ app, csrf }: { app: AppView; csrf: string }) {
+  return (
+    <section class="card">
+      <h2>Preview data</h2>
+      <p class="muted">
+        Preview has its own data, so trying things out there never touches live. You can start over with a copy of the
+        live data, including its accounts and files. Migrations that are only on preview are applied to the copy.
+      </p>
+      <form method="post" action={`/apps/${app.name}/copy-data`}>
+        <input type="hidden" name="_csrf" value={csrf} />
+        <label class="check">
+          <input type="checkbox" name="confirm" value="replace" required /> Replace all data on preview
+        </label>
+        <button type="submit" class="secondary">
+          Copy live data to preview
+        </button>
+      </form>
+    </section>
+  );
+}
+
 function UpgradeCard({ app, csrf }: { app: AppView; csrf: string }) {
   return (
     <section class="card">
@@ -464,6 +494,12 @@ function UpgradeCard({ app, csrf }: { app: AppView; csrf: string }) {
         This app runs on version {app.templateVersion} of its template. Upgrading moves it to a new container with version{" "}
         {app.updateTo}. Its code, data, URLs and connections stay the same.
       </p>
+      {app.backend === "pocketbase" && compareVersions(app.templateVersion, "2.0.0") < 0 && (
+        <p>
+          <strong>From version 2.0.0, preview and live have separate data.</strong> Both start with the data the app has
+          now. After that, accounts and records made on one don't appear on the other.
+        </p>
+      )}
       <p class="muted">
         {app.status === "running"
           ? "The data is backed up first, and preview and live are down for up to a few minutes."
@@ -565,6 +601,7 @@ export function AppDetailPage({
       {git && live && !busy && <LiveCard app={app} csrf={csrf} git={git} live={live} />}
       {git && !busy && <GitCard app={app} csrf={csrf} git={git} />}
       {live && !busy && app.backend !== "none" && <BackupsCard app={app} csrf={csrf} live={live} />}
+      {live?.splitData && app.status === "running" && <PreviewDataCard app={app} csrf={csrf} />}
       {app.status === "running" && <LogsCard app={app} sources={logSources} />}
 
       {!busy && (

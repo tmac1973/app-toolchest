@@ -18,15 +18,15 @@ templates/<id>/
 ```json
 {
   "id": "web-pocketbase",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "title": "Web app with PocketBase",
   "description": "Vite + TypeScript frontend with a PocketBase backend, served by Caddy.",
   "stack": "Vite + TypeScript frontend, and PocketBase for accounts, database, files and realtime.",
   "backend": "pocketbase",
-  "processes": ["pocketbase", "vite", "caddy"],
-  "image": "localhost/toolchest/web-pocketbase:1.2.0",
+  "processes": ["pocketbase-preview", "pocketbase-live", "vite", "caddy"],
+  "image": "localhost/toolchest/web-pocketbase:2.0.0",
   "ports": { "preview": 5173, "live": 8080, "agent": 7070 },
-  "mounts": { "src": "/app/src", "pb_data": "/app/pb_data", "live": "/app/live", "build": "/app/build" },
+  "mounts": { "src": "/app/src", "pb_data": "/app/pb_data", "pb_data_preview": "/app/pb_data_preview", "live": "/app/live", "build": "/app/build" },
   "resources": { "memoryMb": 1024, "cpus": 1 }
 }
 ```
@@ -41,7 +41,7 @@ templates/<id>/
 | `processes` | Every process the agent runs in the container. `vite` and `caddy` are always among them; the rest comes from the backend. |
 | `image` | The local image name. End it with the version. |
 | `ports` | The ports inside the container. |
-| `mounts` | Where the app's directories appear in the container. `src`, `live` and `build` are required. `pb_data` belongs to the `pocketbase` backend, and only to it. |
+| `mounts` | Where the app's directories appear in the container. `src`, `live` and `build` are required. `pb_data` (live) and `pb_data_preview` belong to the `pocketbase` backend, and only to it. |
 | `resources` | Memory and CPU limits for each app. |
 
 The manager checks every manifest when it starts, and refuses to start if one is invalid.
@@ -52,11 +52,11 @@ The agent in each container runs Vite and Caddy, installs dependencies and build
 
 | Backend | Data | Status |
 | --- | --- | --- |
-| `pocketbase` | A PocketBase in the container, with its data in `pb_data` | Available |
+| `pocketbase` | Two PocketBases in the container, one for preview and one for live, each with its own data | Available |
 | `none` | None. Promotes skip the backup, and there is nothing to back up or restore. | Known to the manager; the agent has no driver yet |
 | `sqlite` | A SQLite file used by the app's own server | Reserved; no driver yet |
 
-An image whose backend has no driver won't start. To add one, implement `BackendDriver` from [`packages/agent/src/backends/types.ts`](https://github.com/tmac1973/app-toolchest/blob/main/packages/agent/src/backends/types.ts) and register it in `index.ts` beside it. The driver starts its processes, reacts to new code after a push, says when it is ready, and makes and restores backups.
+An image whose backend has no driver won't start. To add one, implement `BackendDriver` from [`packages/agent/src/backends/types.ts`](https://github.com/tmac1973/app-toolchest/blob/main/packages/agent/src/backends/types.ts) and register it in `index.ts` beside it. The driver starts its processes, reacts to new code after a push, switches live to a release, says when it is ready, and makes and restores backups. Preview and live must have separate data, so that a push can never change what live users see. `live-swap.ts` has the sequence for going live safely.
 
 ## The image
 

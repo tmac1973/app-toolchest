@@ -1,9 +1,10 @@
 import { cp, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { agentFeatures, type Job, type StatusResponse } from "@toolchest/shared/agent-api";
+import { agentFeatures, type ActivateMode, type Job, type StatusResponse } from "@toolchest/shared/agent-api";
+import { servedCommit } from "./backends/live-swap.js";
 import type { BackendDriver } from "./backends/types.js";
 import type { AgentConfig } from "./config.js";
-import { hashFile, swapSymlink, symlinkTargetName, readText, writeAtomic } from "./files.js";
+import { hashFile, readText, writeAtomic } from "./files.js";
 import { JobFailed, JobQueue, type JobContext } from "./jobs.js";
 import type { LogStore } from "./logs.js";
 import { HttpError } from "./http-error.js";
@@ -30,8 +31,8 @@ export class Agent {
     this.jobs = new JobQueue(logs);
     const opts = processOptions(config, logs);
     this.procs = {
-      vite: new ManagedProcess("vite", [config.npmBin, "run", "dev"], opts),
-      caddy: new ManagedProcess("caddy", [config.caddyBin, "run", "--config", config.caddyConfig, "--adapter", "caddyfile"], opts),
+      vite: new ManagedProcess("vite", () => [config.npmBin, "run", "dev"], opts),
+      caddy: new ManagedProcess("caddy", () => [config.caddyBin, "run", "--config", config.caddyConfig, "--adapter", "caddyfile"], opts),
     };
   }
 
@@ -68,7 +69,7 @@ export class Agent {
       currentJob: this.jobs.currentJob(),
       lastJob: this.jobs.lastJob(),
       syncCommit: this.syncCommit,
-      liveCommit: await symlinkTargetName(join(this.config.liveDir, "current")),
+      liveCommit: await servedCommit(this.config.liveDir),
       features: [...agentFeatures],
     };
   }
@@ -93,8 +94,8 @@ export class Agent {
     return this.jobs.enqueue("build", (ctx) => this.build(ctx, commit, keep, activate));
   }
 
-  enqueueActivate(commit: string, keep?: number): Job {
-    return this.jobs.enqueue("activate", (ctx) => this.activate(ctx, commit, keep));
+  enqueueActivate(commit: string, keep?: number, mode: ActivateMode = "promote"): Job {
+    return this.jobs.enqueue("activate", (ctx) => this.activate(ctx, commit, keep, mode));
   }
 
   enqueueBackup(reason: "promote" | "manual"): Job {
@@ -106,6 +107,10 @@ export class Agent {
       await this.backend.restore(ctx, name);
       return { name };
     });
+  }
+
+  enqueueCopyData(): Job {
+    return this.jobs.enqueue("copy-data", (ctx) => this.backend.copyLiveToPreview(ctx));
   }
 
   /**
@@ -181,6 +186,7 @@ export class Agent {
       await rm(tmp, { recursive: true, force: true });
       await cp(dist, tmp, { recursive: true });
       ctx.checkpoint();
+      await this.backend.packageRelease(commit, dir);
       await rm(join(releases, commit), { recursive: true, force: true });
       await rename(tmp, join(releases, commit));
     } finally {
@@ -191,12 +197,12 @@ export class Agent {
       ctx.log(`release ${commit} is ready`);
       return { commit, pruned: [] };
     }
-    return this.goLive(ctx, commit, keep);
+    return this.goLive(ctx, commit, keep, "promote");
   }
 
-  /** Point `current` at a release, then prune older ones if `keep` is given. */
-  private async goLive(ctx: JobContext, commit: string, keep?: number): Promise<Record<string, unknown>> {
-    await swapSymlink(join(this.config.liveDir, "current"), join("releases", commit));
+  /** Switch live to a release, then prune older ones if `keep` is given. */
+  private async goLive(ctx: JobContext, commit: string, keep: number | undefined, mode: ActivateMode): Promise<Record<string, unknown>> {
+    await this.backend.activate(ctx, commit, mode);
     ctx.log(`live now serves ${commit}`);
     return { commit, pruned: keep ? await this.prune(ctx, keep, commit) : [] };
   }
@@ -215,17 +221,23 @@ export class Agent {
     for (const { n } of withTime) {
       if (keepSet.has(n)) continue;
       await rm(join(releases, n), { recursive: true, force: true });
+      await this.backend.dropRelease(n);
       pruned.push(n);
     }
     if (pruned.length > 0) ctx.log(`pruned ${pruned.length} old release(s)`);
     return pruned;
   }
 
-  private async activate(ctx: JobContext, commit: string, keep?: number): Promise<Record<string, unknown>> {
+  private async activate(
+    ctx: JobContext,
+    commit: string,
+    keep: number | undefined,
+    mode: ActivateMode,
+  ): Promise<Record<string, unknown>> {
     const release = join(this.config.liveDir, "releases", commit);
     if (!(await isDir(release))) throw new JobFailed(`release ${commit} does not exist (it may have been pruned)`);
     ctx.checkpoint();
-    return this.goLive(ctx, commit, keep);
+    return this.goLive(ctx, commit, keep, mode);
   }
 }
 

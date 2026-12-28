@@ -80,7 +80,7 @@ class FakeAgent implements ReleaseAgent {
     });
   }
 
-  activate(commit: string, keep?: number): Promise<string> {
+  activate(commit: string, _mode: agentApi.ActivateMode, keep?: number): Promise<string> {
     this.calls.push(`activate:${commit.slice(0, 7)}${keep ? `:${keep}` : ""}`);
     if (this.hang.has("activate")) return Promise.resolve(this.job("activate", true, { status: "running", finishedAt: null }));
     const missing = this.missingReleases.has(commit);
@@ -130,6 +130,11 @@ class FakeAgent implements ReleaseAgent {
         .filter((j) => j.type === "backup" && j.status === "succeeded")
         .map((j) => ({ key: String(j.result?.name), size: 10, modified: "2026-01-01 00:00:00.000Z" })),
     });
+  }
+
+  copyData(): Promise<string> {
+    this.calls.push("copy-data");
+    return Promise.resolve(this.job("copy-data", true));
   }
 
   restore(name: string): Promise<string> {

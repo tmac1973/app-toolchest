@@ -84,7 +84,7 @@ async function handle(agent: Agent, req: IncomingMessage, res: ServerResponse): 
     }
     case "POST /activate": {
       const body = parse(ActivateRequest, await readJson(req));
-      return accepted(agent.enqueueActivate(body.commit, body.keep).id);
+      return accepted(agent.enqueueActivate(body.commit, body.keep, body.mode).id);
     }
     case "POST /restart": {
       const body = parse(RestartRequest, await readJson(req));
@@ -107,6 +107,8 @@ async function handle(agent: Agent, req: IncomingMessage, res: ServerResponse): 
       const body = parse(RestoreRequest, await readJson(req));
       return accepted(agent.enqueueRestore(body.name).id);
     }
+    case "POST /copy-data":
+      return accepted(agent.enqueueCopyData().id);
   }
 
   const jobMatch = /^(?:GET \/jobs\/([0-9a-f-]{36})|POST \/jobs\/([0-9a-f-]{36})\/cancel)$/.exec(route);

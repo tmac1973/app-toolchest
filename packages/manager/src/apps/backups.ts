@@ -2,10 +2,11 @@ import { desc, eq } from "drizzle-orm";
 import { audit } from "../audit.js";
 import type { Db } from "../db/index.js";
 import { backups } from "../db/schema.js";
+import { JobFailure } from "../jobs/types.js";
 import { backupNameOf, type AgentClient } from "./agent-client.js";
 import { AppError, notRunning, type AppService } from "./service.js";
 
-export type BackupAgent = Pick<AgentClient, "backup" | "backups" | "restore" | "waitJob">;
+export type BackupAgent = Pick<AgentClient, "backup" | "backups" | "restore" | "copyData" | "status" | "waitJob">;
 
 export interface BackupView {
   name: string;
@@ -22,7 +23,7 @@ export interface BackupServiceDeps {
   agentFor?: (app: string) => BackupAgent;
 }
 
-/** Backups of an app's data. Create and restore run as jobs (`jobs/operations.ts`), one at a time per app. Restore is owner-only (UI), because it replaces current data. */
+/** Backups of an app's live data. Create and restore run as jobs (`jobs/operations.ts`), one at a time per app. Restore is owner-only (UI), because it replaces current data. */
 export class BackupService {
   private readonly agentFor: (app: string) => BackupAgent;
 
@@ -80,7 +81,7 @@ export class BackupService {
     return { live: true, backups: views };
   }
 
-  /** Replace the app's data with a backup, then wait until the app is healthy. */
+  /** Replace the app's live data with a backup, then wait until the app is healthy. */
   async restore(app: string, name: string, actor: string): Promise<void> {
     this.requireRunning(app);
     const agent = this.agentFor(app);
@@ -90,6 +91,25 @@ export class BackupService {
     if (job.status !== "succeeded") throw new AppError(500, `Restore failed: ${job.error ?? "unknown error"}`);
     await this.d.apps.waitHealthy(app, 120_000);
     audit(this.d.db, actor, "app.restore", app, { name });
+  }
+
+  /** Whether preview data can be replaced with live data now. Throws the reason if not. */
+  async requireSplitData(app: string): Promise<void> {
+    this.requireData(app);
+    if (!(await this.agentFor(app).status()).features.includes("split-data")) {
+      throw new AppError(409, `Preview and live of "${app}" still share their data. Upgrade the app first.`);
+    }
+  }
+
+  /** Owner-only (UI): replaces the preview's data with a copy of the live data. */
+  async copyToPreview(app: string, actor: string): Promise<void> {
+    await this.requireSplitData(app);
+    const agent = this.agentFor(app);
+    const job = await agent.waitJob(await agent.copyData());
+    if (job.status !== "succeeded") {
+      throw new JobFailure(`Copying live data to preview failed: ${job.error ?? "unknown error"}`, { logTail: job.logTail.join("\n") });
+    }
+    audit(this.d.db, actor, "app.copy_data", app);
   }
 
   /** Refuse a backup that cannot be made now. */

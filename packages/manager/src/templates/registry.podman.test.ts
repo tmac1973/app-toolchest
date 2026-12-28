@@ -72,7 +72,7 @@ describe("TemplateRegistry", () => {
   it("loads web-pocketbase and rejects unknown ids", () => {
     const registry = new TemplateRegistry();
     const t = registry.get("web-pocketbase");
-    expect(t).toMatchObject({ version: "1.2.0", image: "localhost/toolchest/web-pocketbase:1.2.0" });
+    expect(t).toMatchObject({ version: "2.0.0", image: "localhost/toolchest/web-pocketbase:2.0.0" });
     expect(registry.list().map((x) => x.id)).toContain("web-pocketbase");
     expect(() => registry.get("nope")).toThrow(/Unknown template "nope"/);
   });
@@ -85,7 +85,7 @@ describe("web-pocketbase container", () => {
     expect(await runtime.imageExists(template.image)).toBe(true);
 
     root = mkdtempSync(join(tmpdir(), "tc-template-"));
-    for (const d of ["src", "pb_data", "live", "build"]) mkdirSync(join(root, d));
+    for (const d of ["src", "pb_data", "pb_data_preview", "live", "build"]) mkdirSync(join(root, d));
     cpSync(template.starterDir, join(root, "src"), { recursive: true });
     ports.preview = await freePort();
     ports.live = await freePort();
@@ -103,6 +103,7 @@ describe("web-pocketbase container", () => {
       binds: [
         { hostPath: join(root, "src"), containerPath: template.mounts.src },
         { hostPath: join(root, "pb_data"), containerPath: template.mounts.pb_data! },
+        { hostPath: join(root, "pb_data_preview"), containerPath: template.mounts.pb_data_preview! },
         { hostPath: join(root, "live"), containerPath: template.mounts.live },
         { hostPath: join(root, "build"), containerPath: template.mounts.build },
       ],
@@ -139,7 +140,7 @@ describe("web-pocketbase container", () => {
     expect(html).toContain("/src/main.ts");
   }, 200_000);
 
-  it("reports all three processes running", async () => {
+  it("reports every process running", async () => {
     const status = await waitFor(
       "all processes running",
       async () => {
@@ -148,7 +149,7 @@ describe("web-pocketbase container", () => {
       },
       30_000,
     );
-    expect(status.processes.map((p) => p.name).sort()).toEqual(["caddy", "pocketbase", "vite"]);
+    expect(status.processes.map((p) => p.name).sort()).toEqual(["caddy", "pocketbase-live", "pocketbase-preview", "vite"]);
     expect(status.lastJob).toMatchObject({ type: "sync", status: "succeeded" });
     expect(status).toMatchObject({ ready: true });
     expect(status.processes.every((p) => p.wanted)).toBe(true);
@@ -225,6 +226,6 @@ describe("web-pocketbase container", () => {
     );
     expect(job.status).toBe("cancelled");
     const status = StatusResponse.parse(await (await agent("/status")).json());
-    expect(status).toMatchObject({ liveCommit: SHA, features: ["cancel", "build-only"] });
+    expect(status).toMatchObject({ liveCommit: SHA, features: ["cancel", "build-only", "split-data"] });
   }, 60_000);
 });

@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { DataTarget } from "@toolchest/shared/agent-api";
 import { z } from "zod";
 import type { AgentClient } from "../../apps/agent-client.js";
 import { requireApp, runningAgent, ToolError, type McpContext } from "../context.js";
@@ -83,6 +84,8 @@ export const MIGRATION_EXAMPLES = {
 type MigrationKind = keyof typeof MIGRATION_EXAMPLES;
 const migrationKinds = Object.keys(MIGRATION_EXAMPLES) as [MigrationKind, ...MigrationKind[]];
 
+const targetArg = DataTarget.default("preview").describe("preview: what your last push runs on. live: the promoted app's data.");
+
 const RULES = ["listRule", "viewRule", "createRule", "updateRule", "deleteRule"] as const;
 const FIELD_NOISE = new Set(["id", "system", "presentable", "hidden"]);
 
@@ -143,11 +146,11 @@ export function registerPocketBaseTools(server: McpServer, ctx: McpContext): voi
     {
       title: "PocketBase collections",
       description:
-        "The app's PocketBase collections as they are now: name, type (base, auth, view), API rules, and fields with type, required flag and options. Use it to check that a migration did what you meant. System collections (_superusers and similar) are left out.",
-      input: { app: appArg },
+        "The PocketBase collections of the app's preview (or live) as they are now: name, type (base, auth, view), API rules, and fields with type, required flag and options. Use it to check that a migration did what you meant. System collections (_superusers and similar) are left out.",
+      input: { app: appArg, target: targetArg },
       annotations: { readOnlyHint: true },
     },
-    async ({ app }) => shapeCollections(await pocketBaseAgent(ctx, app).pbCollections()),
+    async ({ app, target }) => shapeCollections(await pocketBaseAgent(ctx, app).pbCollections(target)),
   );
 
   defineTool(
@@ -160,6 +163,7 @@ export function registerPocketBaseTools(server: McpServer, ctx: McpContext): voi
         "Read records from a collection (read-only, with superuser access, so API rules do not apply). Use it to confirm that writes from the app landed. filter and sort use PocketBase syntax, e.g. filter `done = false && created > '2026-01-01'`, sort `-created`.",
       input: {
         app: appArg,
+        target: targetArg,
         collection: z.string().regex(/^[A-Za-z0-9_]+$/, "collection names use letters, digits and _"),
         filter: z.string().max(2000).optional(),
         sort: z.string().max(200).optional(),
@@ -168,14 +172,17 @@ export function registerPocketBaseTools(server: McpServer, ctx: McpContext): voi
       },
       annotations: { readOnlyHint: true },
     },
-    async ({ app, collection, filter, sort, page, per_page }) =>
-      pocketBaseAgent(ctx, app).pbRecords({
-        collection,
-        page,
-        perPage: per_page,
-        ...(filter ? { filter } : {}),
-        ...(sort ? { sort } : {}),
-      }),
+    async ({ app, target, collection, filter, sort, page, per_page }) =>
+      pocketBaseAgent(ctx, app).pbRecords(
+        {
+          collection,
+          page,
+          perPage: per_page,
+          ...(filter ? { filter } : {}),
+          ...(sort ? { sort } : {}),
+        },
+        target,
+      ),
   );
 
   defineTool(
@@ -185,11 +192,11 @@ export function registerPocketBaseTools(server: McpServer, ctx: McpContext): voi
     {
       title: "PocketBase migrations",
       description:
-        "Migration files in the app's pb_migrations/ split into applied and pending. A file stays pending if PocketBase has not restarted since it arrived, or if it failed: then see app_sync_status and app_logs with source pocketbase.",
-      input: { app: appArg },
+        "Migration files split into applied and pending: for preview those last pushed, for live those of the promoted commit. A file stays pending if PocketBase has not restarted since it arrived, or if it failed: then see app_sync_status and app_logs with source pocketbase.",
+      input: { app: appArg, target: targetArg },
       annotations: { readOnlyHint: true },
     },
-    async ({ app }) => pocketBaseAgent(ctx, app).pbMigrations(),
+    async ({ app, target }) => pocketBaseAgent(ctx, app).pbMigrations(target),
   );
 
   defineTool(
@@ -205,7 +212,7 @@ export function registerPocketBaseTools(server: McpServer, ctx: McpContext): voi
     ({ kind }) => {
       const ex = MIGRATION_EXAMPLES[kind];
       return Promise.resolve(
-        `${ex.about}\n\nSave as ${ex.file} (name: <unix timestamp>_<description>.js; use the current time so it sorts after existing files). The second function undoes the first.\n\n\`\`\`js\n${ex.code}\`\`\`\n\nCommit and push: PocketBase restarts and applies it. Then check with pb_migrations and pb_collections.`,
+        `${ex.about}\n\nSave as ${ex.file} (name: <unix timestamp>_<description>.js; use the current time so it sorts after existing files). The second function undoes the first.\n\n\`\`\`js\n${ex.code}\`\`\`\n\nCommit and push: the preview's PocketBase restarts and applies it. Then check with pb_migrations and pb_collections.`,
       );
     },
   );

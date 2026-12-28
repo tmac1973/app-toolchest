@@ -21,7 +21,8 @@ import { appPaths, containerName, oldContainerName } from "./paths.js";
 import { reconcile } from "./reconcile.js";
 import { ReleaseService } from "./releases.js";
 import { AppService } from "./service.js";
-import { UpgradeService, type DataStep, type UpgradeServiceDeps } from "./upgrade.js";
+import type { DataStep } from "./data-steps.js";
+import { UpgradeService, type UpgradeServiceDeps } from "./upgrade.js";
 
 /**
  * Upgrades against real containers. "Old" is the real template image, called

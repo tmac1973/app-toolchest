@@ -9,7 +9,7 @@ import { ManagedProcess } from "./supervisor.js";
 const procs: ManagedProcess[] = [];
 function managed(argv: string[], killTimeoutMs = 300) {
   const logs = new LogStore();
-  const p = new ManagedProcess("vite", argv, {
+  const p = new ManagedProcess("vite", () => argv, {
     cwd: tmpdir(),
     logs,
     backoffBaseMs: 50,

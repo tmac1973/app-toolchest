@@ -43,7 +43,7 @@ Get a git URL and token for an app's repository, plus the exact command to clone
 
 **App status**
 
-Status of one app: its template and backend, container and process states, the commit on preview, the commit on live, and the last promotion.
+Status of one app: its template and backend, container and process states, the commit on preview, the commit on live, and the last promotion. split_data true means that preview and live have separate data, so a push cannot change live data; false means they share it; null means the app is not running, so it is unknown.
 
 Hints: read-only.
 
@@ -165,13 +165,14 @@ Hints: read-only.
 
 **PocketBase collections**
 
-The app's PocketBase collections as they are now: name, type (base, auth, view), API rules, and fields with type, required flag and options. Use it to check that a migration did what you meant. System collections (_superusers and similar) are left out.
+The PocketBase collections of the app's preview (or live) as they are now: name, type (base, auth, view), API rules, and fields with type, required flag and options. Use it to check that a migration did what you meant. System collections (_superusers and similar) are left out.
 
 Hints: read-only.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `app` | string | yes |  | App name, as returned by apps_list or apps_create. |
+| `target` | `"preview"` \| `"live"` |  | `"preview"` | preview: what your last push runs on. live: the promoted app's data. |
 
 ### `pb_migration_example`
 
@@ -189,13 +190,14 @@ Hints: read-only.
 
 **PocketBase migrations**
 
-Migration files in the app's pb_migrations/ split into applied and pending. A file stays pending if PocketBase has not restarted since it arrived, or if it failed: then see app_sync_status and app_logs with source pocketbase.
+Migration files split into applied and pending: for preview those last pushed, for live those of the promoted commit. A file stays pending if PocketBase has not restarted since it arrived, or if it failed: then see app_sync_status and app_logs with source pocketbase.
 
 Hints: read-only.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `app` | string | yes |  | App name, as returned by apps_list or apps_create. |
+| `target` | `"preview"` \| `"live"` |  | `"preview"` | preview: what your last push runs on. live: the promoted app's data. |
 
 ### `pb_records`
 
@@ -208,6 +210,7 @@ Hints: read-only.
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `app` | string | yes |  | App name, as returned by apps_list or apps_create. |
+| `target` | `"preview"` \| `"live"` |  | `"preview"` | preview: what your last push runs on. live: the promoted app's data. |
 | `collection` | string | yes |  |  |
 | `filter` | string |  |  |  |
 | `sort` | string |  |  |  |
@@ -220,7 +223,7 @@ Hints: read-only.
 
 **Back up data**
 
-Take a manual backup of the app's data (with PocketBase: database and uploaded files). Fails if the app has no data. app_promote already backs up before each promote. Restoring is done by the owner in the App Toolchest UI. If it takes longer than 40 seconds, returns a job_id for job_status.
+Take a manual backup of the app's live data (with PocketBase: database and uploaded files). Fails if the app has no data. app_promote already backs up before each promote. Restoring is done by the owner in the App Toolchest UI. If it takes longer than 40 seconds, returns a job_id for job_status.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -230,7 +233,7 @@ Take a manual backup of the app's data (with PocketBase: database and uploaded f
 
 **List backups**
 
-Backups of the app's data, newest first, with size and why each was taken (promote or manual).
+Backups of the app's live data, newest first, with size and why each was taken (promote or manual).
 
 Hints: read-only.
 
@@ -242,7 +245,7 @@ Hints: read-only.
 
 **App logs**
 
-Recent log lines from the app's container, oldest first, as `[time source] text` (`source!` marks stderr). Use after app_sync_status reports a failure, or when the preview misbehaves. Sources: vite (dev server and build errors), caddy, job (sync/build/backup output), agent, and the backend's process if the app has one, e.g. pocketbase (API and migration errors). app_status lists the processes.
+Recent log lines from the app's container, oldest first, as `[time source] text` (`source!` marks stderr). Use after app_sync_status reports a failure, or when the preview misbehaves. Sources: vite (dev server and build errors), caddy, job (sync/build/backup output), agent, and the backend's processes if the app has a backend: pocketbase (API and migration errors) covers pocketbase-preview and pocketbase-live. app_status lists the processes.
 
 Hints: read-only.
 
@@ -257,7 +260,7 @@ Hints: read-only.
 
 **Promote to live**
 
-Publish a commit to the app's live URL: back up its data if it has any, run `npm ci && npm run build` for that commit in a separate directory, then switch live to it. Returns a job_id at once: call job_status with it until the job has finished. If the backup or build fails, live keeps serving the old version and job_status returns the build log.
+Publish a commit to the app's live URL: back up its data if it has any, run `npm ci && npm run build` for that commit in a separate directory, then switch live to it. If the app has separate live data (split_data in app_status), its new migrations are applied to that data now, and live goes back to the old version and data if the new version does not start. Returns a job_id at once: call job_status with it until the job has finished. If a step fails, live keeps serving the old version and job_status returns the log.
 
 Hints: destructive.
 
@@ -283,7 +286,7 @@ Hints: read-only.
 
 **Restart app processes**
 
-Restart processes inside the app's container: vite (preview dev server), caddy, the backend's process if the app has one (e.g. pocketbase), or all. Use when a process is stuck or crashed. PocketBase also applies pending migrations when it restarts. Returns their states once they are up (or crashed), or a job_id for job_status if that takes longer than 40 seconds.
+Restart processes inside the app's container: vite (preview dev server), caddy, the backend's processes if the app has a backend (pocketbase-preview, pocketbase-live, or pocketbase for both), or all. Use when a process is stuck or crashed. PocketBase also applies pending migrations when it restarts. Returns their states once they are up (or crashed), or a job_id for job_status if that takes longer than 40 seconds.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -294,7 +297,7 @@ Restart processes inside the app's container: vite (preview dev server), caddy, 
 
 **Roll back live**
 
-Switch the live site back to an earlier promoted build (default: the newest one that is not live now). Code only: data and migrations are not rolled back. Get ids from app_promotions. If another job of this app is still running, returns a job_id for job_status.
+Switch the live site back to an earlier promoted build (default: the newest one that is not live now). Code only: data is not restored and migrations are not undone, so the older code must work with the newer schema. Get ids from app_promotions. If another job of this app is still running, returns a job_id for job_status.
 
 Hints: destructive.
 

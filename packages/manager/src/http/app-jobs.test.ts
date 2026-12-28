@@ -1,7 +1,9 @@
+import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createSession, SESSION_COOKIE } from "../auth/session.js";
 import { JobFailure } from "../jobs/types.js";
 import { insertAppRow, makeDeps, type TestDeps } from "../testing/stack.test-helper.js";
+import { AppDetailPage } from "../ui/pages/app-detail.js";
 import { createAdmin } from "./admin.js";
 import { createApp } from "./server.js";
 
@@ -89,6 +91,37 @@ describe("upgrades on the web pages", () => {
     expect(page).toContain('hx-get="/apps/alpha/status"');
     for (const action of ["upgrade", "start", "stop", "delete"]) expect(page).not.toContain(`action="/apps/alpha/${action}"`);
     expect((await get("/apps/alpha/status")).headers.get("hx-refresh")).toBeNull();
+  });
+});
+
+describe("copying live data to preview", () => {
+  it("is offered only where preview and live have separate data", async () => {
+    const view = { ...deps.apps.get("alpha")!, status: "running" as const };
+    const page = async (splitData: boolean) => {
+      const live = { promotions: [], backups: [], backupsLive: true, splitData };
+      const ui = new Hono().get("/", (c) => c.html(AppDetailPage({ app: view, csrf: "c", shell: true, live })));
+      return (await ui.request("/")).text();
+    };
+    expect(await page(true)).toContain('action="/apps/alpha/copy-data"');
+    expect(await page(false)).not.toContain("copy-data");
+    // Test rows are on 1.0.0, so the upgrade card says what changes.
+    expect(await page(false)).toContain("preview and live have separate data");
+  });
+
+  const copy = (fields: Record<string, string>) =>
+    app.request("/apps/alpha/copy-data", {
+      method: "POST",
+      headers: { cookie: session.cookie, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ _csrf: session.csrf, ...fields }).toString(),
+    });
+
+  it("needs the box ticked and a running app", async () => {
+    const unconfirmed = await copy({});
+    expect(unconfirmed.status).toBe(400);
+    expect(await unconfirmed.text()).toContain("Tick the box");
+    expect((await copy({ confirm: "replace" })).status).toBe(409);
+    expect((await post("/apps/alpha/copy-data", "wrong")).status).toBe(403);
+    expect(deps.jobs.active("alpha")).toEqual([]);
   });
 });
 

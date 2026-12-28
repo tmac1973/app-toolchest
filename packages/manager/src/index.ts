@@ -41,7 +41,7 @@ export async function main(): Promise<void> {
   const jobs = new JobService({ db, locks });
   const releases = new ReleaseService({ db, dataDir: config.dataDir, repos, apps });
   const backups = new BackupService({ db, apps });
-  const upgrades = new UpgradeService({ db, dataDir: config.dataDir, apps, backups, jobs, pushes, runtime, templates });
+  const upgrades = new UpgradeService({ db, dataDir: config.dataDir, repos, apps, backups, jobs, pushes, runtime, templates });
   const oauth = new OAuthProvider({ db, secretKey, resourceUrl: mcpResourceUrl(config), consentPath: "/oauth/consent" });
 
   const browser = new BrowserPool();

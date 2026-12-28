@@ -78,7 +78,7 @@ describe("routes", () => {
     expect(res.status).toBe(200);
     const status = StatusResponse.parse(await res.json());
     expect(status.processes.every((p) => p.state === "running")).toBe(true);
-    expect(status.features).toEqual(["cancel", "build-only"]);
+    expect(status.features).toEqual(["cancel", "build-only", "split-data"]);
   });
 
   it("POST /sync returns a job id that completes", async () => {
@@ -112,10 +112,10 @@ describe("routes", () => {
   });
 
   it("GET /logs filters by source and tail", async () => {
-    const res = await call("GET", "/logs?source=pocketbase&tail=2");
+    const res = await call("GET", "/logs?source=pocketbase-preview&tail=2");
     const { lines } = LogsResponse.parse(await res.json());
     expect(lines.length).toBeLessThanOrEqual(2);
-    expect(lines.every((l) => l.source === "pocketbase")).toBe(true);
+    expect(lines.every((l) => l.source === "pocketbase-preview")).toBe(true);
   });
 
   it("POST /restart restarts a process", async () => {
@@ -150,5 +150,12 @@ describe("routes", () => {
     expect(recs).toMatchObject({ page: 2, filter: "a=1", sort: "-created" });
     const mig = MigrationsResponse.parse(await (await call("GET", "/pb/migrations")).json());
     expect(mig).toEqual({ applied: ["1700000000_notes.js"], pending: [] });
+  });
+
+  it("reads preview data by default and live data on request", async () => {
+    // Nothing is promoted, so live has no migrations yet.
+    expect(await (await call("GET", "/pb/collections?target=live")).json()).toEqual({ items: [] });
+    expect(await (await call("GET", "/pb/migrations?target=live")).json()).toEqual({ applied: [], pending: [] });
+    expect((await call("GET", "/pb/collections?target=other")).status).toBe(400);
   });
 });

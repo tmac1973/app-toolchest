@@ -8,6 +8,7 @@ This app is hosted by **App Toolchest**. You write code in your local clone and 
 - **Backend:** PocketBase (auth, database, files, realtime). Use the JS SDK through `src/pb.ts`.
 - **Schema:** PocketBase JS migrations in `pb_migrations/`. Optional server hooks in `pb_hooks/`.
 - **Serving:** Vite dev server for the preview; Caddy serves the built `dist/` for the live site.
+- **Data:** preview and live each have their own PocketBase and data. Accounts and records made on preview do not exist on live, and the other way round.
 
 ## The loop
 
@@ -23,14 +24,16 @@ Only `main` deploys. Pushes to other branches are stored but not run. Force-push
 ## Rules
 
 - **Use relative URLs.** Call PocketBase as `/api/...` (the SDK in `src/pb.ts` already does). Never hard-code a host or port; the same code runs on preview and live.
-- **Change the schema only with migrations.** Never create or edit collections in the PocketBase admin UI: those changes are not in git and are lost on rollback.
+- **Change the schema only with migrations.** Never create or edit collections in the PocketBase admin UI: those changes are not in git and never reach live.
+- **Never edit a migration that was promoted.** Live has already applied it and will not run it again. Add a new one.
+- **Data that live needs goes into a migration.** Records you create on preview stay there.
 - **Commit `package-lock.json`.** Install packages locally (`npm install <pkg>`), then commit both files. The container runs `npm ci` when the lockfile changes.
 - **`npm run build` must pass** (`tsc && vite build`). Promote runs it, and a type error fails the promote.
 - **Prefer typed tools.** Use `app_exec` only when no other tool fits. Files you change through `app_exec` are overwritten by the next push.
 
 ## PocketBase migrations
 
-One file per change: `pb_migrations/<unix_timestamp>_<description>.js`, e.g. `1767225600_create_notes.js`. PocketBase applies new files when it restarts, and a push that adds or changes a migration restarts it. Check with `pb_migrations` and `pb_collections`. Ask `pb_migration_example` for more patterns (`add_field`, `auth_rules`).
+One file per change: `pb_migrations/<unix_timestamp>_<description>.js`, e.g. `1767225600_create_notes.js`. A push that adds or changes a migration restarts the preview's PocketBase, which applies the new files to the preview data. `app_promote` applies them to the live data. Check with `pb_migrations` and `pb_collections`. Ask `pb_migration_example` for more patterns (`add_field`, `auth_rules`).
 
 A collection that each user can only see and change their own records in:
 
@@ -85,6 +88,7 @@ Keep `vite.config.ts`'s `server` block: the preview depends on it.
 - For interaction (games, forms), pass `actions`. They run after `wait_ms` (default 1000). Up to 20 steps: `click`, `fill` + `value`, `press`, `key_down`, `key_up`, `wait` (ms), `mouse_click` `[x, y]`.
 - To stay logged in across calls, pass the same `session` name each time (kept 30 minutes).
 - `pb_collections` shows the schema PocketBase really has; `pb_migrations` shows which files were applied.
+- The `pb_*` tools read preview. Pass `target: "live"` for the live data.
 - `pb_records` reads data (read-only, superuser) to confirm writes landed. `filter` and `sort` use PocketBase syntax.
 
 Testing a keyboard game: start it, hold a key to move, then look.
@@ -111,18 +115,18 @@ Then `{ "app": "my-app", "path": "/notes", "session": "alice" }` shows the page 
 
 ## Shipping
 
-- `app_promote` backs up PocketBase data, runs `npm run build` on the commit, and switches the live site to it. It returns a `job_id` at once.
+- `app_promote` backs up the live data, runs `npm run build` on the commit, applies its new migrations to the live data and switches the live site to it. If a migration fails there, live goes back to the old version with its data. It returns a `job_id` at once.
 - `job_status` with that `job_id` waits for the job and returns its result. Call it again until `status` is `succeeded`, `failed` or `cancelled`. If the build failed, `log_tail` shows why and live keeps the old version.
 - `job_cancel` stops a promote you started. Live does not change, unless it has already switched. The job shows `cancel_requested` until it has stopped.
 - `app_promotions` lists past promotions with their ids and status.
-- `app_rollback` switches live back to the previous promoted build (or `promotion_id`). It does not change data.
-- `app_backup` takes a manual data backup and `app_backups` lists them. Restores are done by the owner in the App Toolchest UI.
+- `app_rollback` switches live back to the previous promoted build (or `promotion_id`). It does not restore data or undo migrations, so the older code must work with the newer schema. To remove a field safely, first promote code that no longer uses it, then remove it in a later promote.
+- `app_backup` takes a manual backup of the live data and `app_backups` lists them. Restores are done by the owner in the App Toolchest UI, who can also copy live data to preview there.
 
 ## Status and URLs
 
-- `app_status`: container, processes, preview and live URLs, preview commit, live commit.
+- `app_status`: container, processes, preview and live URLs, preview commit, live commit. `split_data: true` means that a push cannot change live data.
 - `preview_url`: the preview and live URLs to share with the user.
-- `app_restart`: restart `vite`, `pocketbase`, `caddy`, or `all` if something is stuck.
+- `app_restart`: restart `vite`, `pocketbase-preview`, `pocketbase-live`, `caddy`, or `all` if something is stuck.
 - `app_exec`: run a shell command in the container (`cwd` defaults to `/app/src`). Last resort. The owner can switch it off; then the tool is not listed, and everything else works as described here.
 
 Tools that usually finish quickly (`app_exec`, `app_restart`, `app_backup`, `app_rollback`) also return a `job_id` if they take longer than 40 seconds. Follow it with `job_status`.

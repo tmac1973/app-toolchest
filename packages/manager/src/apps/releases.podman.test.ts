@@ -112,7 +112,7 @@ describe("backup and restore with real PocketBase", () => {
       headers: { "content-type": "application/json", ...init?.headers },
     });
   const userCount = async () =>
-    ((await deps.apps.agent(NAME).pbRecords({ collection: "users" })) as { totalItems: number }).totalItems;
+    ((await deps.apps.agent(NAME).pbRecords({ collection: "users" }, "live")) as { totalItems: number }).totalItems;
 
   it("a deleted record comes back after a restore", async () => {
     const email = "restore-test@example.test";

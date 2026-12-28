@@ -6,7 +6,9 @@ import {
   LogsResponse,
   MigrationsResponse,
   StatusResponse,
+  type ActivateMode,
   type BackupRequest,
+  type DataTarget,
   type LogsQuery,
   type RecordsQuery,
 } from "@toolchest/shared/agent-api";
@@ -58,9 +60,9 @@ export class AgentClient {
     return (await this.call("POST", "/build", JobAccepted, body)).jobId;
   }
 
-  /** `keep` needs the agent feature `build-only`. */
-  async activate(commit: string, keep?: number): Promise<string> {
-    return (await this.call("POST", "/activate", JobAccepted, { commit, ...(keep ? { keep } : {}) })).jobId;
+  /** `keep` needs the agent feature `build-only`. Agents without `split-data` have no `mode` and never change data here. */
+  async activate(commit: string, mode: ActivateMode, keep?: number): Promise<string> {
+    return (await this.call("POST", "/activate", JobAccepted, { commit, mode, ...(keep ? { keep } : {}) })).jobId;
   }
 
   /** `all` or one process. A restarted backend is waited for, so this allows longer. */
@@ -86,18 +88,24 @@ export class AgentClient {
     return (await this.call("POST", "/restore", JobAccepted, { name })).jobId;
   }
 
-  pbCollections(): Promise<unknown> {
-    return this.call("GET", "/pb/collections", null);
+  /** Replace preview data with live data. Needs the agent feature `split-data`. */
+  async copyData(): Promise<string> {
+    return (await this.call("POST", "/copy-data", JobAccepted)).jobId;
   }
 
-  pbRecords(q: Partial<RecordsQuery> & Pick<RecordsQuery, "collection">): Promise<unknown> {
-    const params = new URLSearchParams();
+  /** `target` in these three: an agent without `split-data` ignores it, and has one data set for both. */
+  pbCollections(target: DataTarget = "preview"): Promise<unknown> {
+    return this.call("GET", `/pb/collections?target=${target}`, null);
+  }
+
+  pbRecords(q: Partial<RecordsQuery> & Pick<RecordsQuery, "collection">, target: DataTarget = "preview"): Promise<unknown> {
+    const params = new URLSearchParams({ target });
     for (const [k, v] of Object.entries(q)) if (v !== undefined) params.set(k, String(v));
     return this.call("GET", `/pb/records?${params.toString()}`, null);
   }
 
-  pbMigrations(): Promise<MigrationsResponse> {
-    return this.call("GET", "/pb/migrations", MigrationsResponse);
+  pbMigrations(target: DataTarget = "preview"): Promise<MigrationsResponse> {
+    return this.call("GET", `/pb/migrations?target=${target}`, MigrationsResponse);
   }
 
   job(id: string): Promise<Job> {
