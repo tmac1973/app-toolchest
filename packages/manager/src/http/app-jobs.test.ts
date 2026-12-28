@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createSession, SESSION_COOKIE } from "../auth/session.js";
 import { JobFailure } from "../jobs/types.js";
 import { insertAppRow, makeDeps, type TestDeps } from "../testing/stack.test-helper.js";
@@ -91,6 +91,48 @@ describe("upgrades on the web pages", () => {
     expect(page).toContain('hx-get="/apps/alpha/status"');
     for (const action of ["upgrade", "start", "stop", "delete"]) expect(page).not.toContain(`action="/apps/alpha/${action}"`);
     expect((await get("/apps/alpha/status")).headers.get("hx-refresh")).toBeNull();
+  });
+});
+
+describe("templates on the web pages", () => {
+  const create = (fields: Record<string, string>) =>
+    app.request("/apps", {
+      method: "POST",
+      headers: { cookie: session.cookie, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ _csrf: session.csrf, ...fields }).toString(),
+    });
+  const chosen = (html: string) => [...html.matchAll(/<input[^>]*type="radio"[^>]*>/g)].filter(([t]) => t.includes("checked")).map(([t]) => /value="([^"]*)"/.exec(t)?.[1]);
+
+  it("the create form offers each template and keeps the choice after an error", async () => {
+    const page = await (await get("/")).text();
+    for (const t of deps.templates.list()) {
+      expect(page).toContain(t.title);
+      expect(page).toContain(t.description);
+    }
+    expect(chosen(page)).toEqual(["web-pocketbase"]);
+    const taken = await create({ name: "alpha", template: "static" });
+    expect(taken.status).toBe(409);
+    expect(chosen(await taken.text())).toEqual(["static"]);
+    expect((await create({ name: "gamma", template: "nope" })).status).toBe(400);
+    expect(deps.apps.get("gamma")).toBeNull();
+  });
+
+  it("creates the app from the chosen template", async () => {
+    // Only the row: setting up the container needs Podman.
+    const provision = vi.spyOn(deps.apps, "provision").mockResolvedValue();
+    expect((await create({ name: "game", template: "static" })).status).toBe(303);
+    expect((await create({ name: "notes" })).status).toBe(303);
+    expect(deps.apps.get("game")).toMatchObject({ template: "static", backend: "none" });
+    expect(deps.apps.get("notes")).toMatchObject({ template: "web-pocketbase" });
+    expect(provision).toHaveBeenCalledTimes(2);
+  });
+
+  it("an app without a backend has no data or backup sections", async () => {
+    insertAppRow(deps, "game", "stopped", "static");
+    const page = await (await get("/apps/game")).text();
+    expect(page).toContain("<h2>Live</h2>");
+    expect(page).not.toMatch(/<h2>(Backups|Preview data)|backs up|database|migration/);
+    expect(await (await get("/apps/alpha")).text()).toMatch(/<h2>Backups[^]*database/);
   });
 });
 

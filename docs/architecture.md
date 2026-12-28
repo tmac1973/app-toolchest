@@ -50,7 +50,7 @@ One Caddy for the whole host, started from a generated Caddyfile and changed at 
 
 ## App containers
 
-Built from a [template](./templates/authoring), which declares its backend, processes and directories. Nothing else in the manager assumes a particular stack, except the `pb_*` tools and the PocketBase superuser it creates for apps on that backend. The MVP has one template, `web-pocketbase`: Vite + TypeScript on the front, PocketBase for auth and data, Caddy for the live site. Each container gets three host ports on `127.0.0.1` (preview, live, agent) from the configured range, and bind mounts for the directories the template declares (source, live build, build cache and, here, PocketBase data for preview and for live) under `<dataDir>/apps/<name>/`.
+Built from a [template](./templates/authoring), which declares its backend, processes and directories. Nothing else in the manager assumes a particular stack, except the `pb_*` tools and the PocketBase superuser it creates for apps on that backend. There are two templates. Both have Vite + TypeScript on the front and Caddy for the live site; `web-pocketbase` adds PocketBase for auth and data, and `static` has no backend. Each container gets three host ports on `127.0.0.1` (preview, live, agent) from the configured range, and bind mounts for the directories the template declares (source, live build, build cache and, with PocketBase, its data for preview and for live) under `<dataDir>/apps/<name>/`.
 
 ## Agent
 
@@ -69,7 +69,7 @@ A promote has to change three things together: site, backend code and data. The 
 3. Start the backend with the new code, which applies migrations, and wait until it is healthy.
 4. Move `current`, then remove the marker and the copy.
 
-If anything fails or is cancelled before the marker is gone, the agent restores the copy, moves `current` back and starts the old code. If the container dies, the agent finds the marker when it boots and does the same. Until then its status reports the old commit as live. A rollback only swaps the code, so it needs neither marker nor copy.
+If anything fails or is cancelled before the marker is gone, the agent restores the copy, moves `current` back and starts the old code. If the container dies, the agent finds the marker when it boots and does the same. Until then its status reports the old commit as live. A rollback only swaps the code, so it needs neither marker nor copy. Without a backend, going live is just moving `current`.
 
 ## The edit loop
 
@@ -86,7 +86,7 @@ If anything fails or is cancelled before the marker is gone, the agent restores 
 | `packages/shared` | Zod schemas for the agent API and `template.json`, app name rules |
 | `packages/manager` | the manager |
 | `packages/agent` | the in-container agent |
-| `templates/web-pocketbase` | the template's image (`image/`) and starter repo (`starter/`, including `AGENTS.md`) |
+| `templates/<id>` | each template's manifest, image (`image/`) and starter repo (`starter/`, including `AGENTS.md`) |
 | `deploy/` | the host Caddyfile and systemd unit templates |
 | `scripts/` | install and uninstall |
 | `acceptance/` | the MVP acceptance runs and `check-audit.ts` |

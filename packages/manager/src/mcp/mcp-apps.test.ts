@@ -156,7 +156,10 @@ describe("MCP server", () => {
     expect((await call(client, "apps_create", { name: "fresh", template: "nope" })).text).toContain('Unknown template "nope"');
     expect(deps.apps.get("fresh")).toBeNull();
     expect((await call(client, "templates_list")).json).toMatchObject({
-      templates: [{ id: "web-pocketbase", title: "Web app with PocketBase", supports_empty: false }],
+      templates: [
+        { id: "static", backend: "none" },
+        { id: "web-pocketbase", title: "Web app with PocketBase", supports_empty: false },
+      ],
     });
     await client.close();
   });

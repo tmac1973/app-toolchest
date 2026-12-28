@@ -282,12 +282,15 @@ function GitCard({ app, csrf, git }: { app: AppView; csrf: string; git: GitSecti
   );
 }
 
+/** False for apps on a template without a backend. */
+const hasData = (app: AppView) => app.backend !== "none";
+
 export interface LiveSection {
   promotions: PromotionView[];
   backups: BackupView[];
   /** False when the app is not running and backups come from records only. */
   backupsLive: boolean;
-  /** Whether preview and live have separate data. */
+  /** Whether there is data, and preview and live each have their own. */
   splitData: boolean;
 }
 
@@ -332,10 +335,12 @@ function LiveCard({ app, csrf, git, live }: { app: AppView; csrf: string; git: G
         <p class="muted">Start the app to promote or roll back.</p>
       )}
       <p class="muted">
-        Promote backs up the data, runs npm run build, and switches live only if the build passes.
+        Promote {hasData(app) && "backs up the data, "}runs npm run build, and switches live only if the build passes.
         {live.splitData &&
           " It then applies new migrations to the live data. If the new version doesn't start, live goes back to the old one with its data."}{" "}
-        A rollback changes the code only: data stays as it is, and migrations are not undone.
+        {hasData(app)
+          ? "A rollback changes the code only: data stays as it is, and migrations are not undone."
+          : "A rollback puts an earlier build back."}
       </p>
 
       {live.promotions.length > 0 && (
@@ -492,7 +497,7 @@ function UpgradeCard({ app, csrf }: { app: AppView; csrf: string }) {
       <h2>Upgrade</h2>
       <p>
         This app runs on version {app.templateVersion} of its template. Upgrading moves it to a new container with version{" "}
-        {app.updateTo}. Its code, data, URLs and connections stay the same.
+        {app.updateTo}. Its code, {hasData(app) && "data, "}URLs and connections stay the same.
       </p>
       {app.backend === "pocketbase" && compareVersions(app.templateVersion, "2.0.0") < 0 && (
         <p>
@@ -502,7 +507,7 @@ function UpgradeCard({ app, csrf }: { app: AppView; csrf: string }) {
       )}
       <p class="muted">
         {app.status === "running"
-          ? "The data is backed up first, and preview and live are down for up to a few minutes."
+          ? `${hasData(app) ? "The data is backed up first, and preview" : "Preview"} and live are down for up to a few minutes.`
           : "The app is started once to check it, then stopped again."}{" "}
         If the new container doesn't work, the old one comes back with the files as they were.
       </p>
@@ -600,7 +605,7 @@ export function AppDetailPage({
       {app.updateTo && (app.status === "running" || app.status === "stopped") && <UpgradeCard app={app} csrf={csrf} />}
       {git && live && !busy && <LiveCard app={app} csrf={csrf} git={git} live={live} />}
       {git && !busy && <GitCard app={app} csrf={csrf} git={git} />}
-      {live && !busy && app.backend !== "none" && <BackupsCard app={app} csrf={csrf} live={live} />}
+      {live && !busy && hasData(app) && <BackupsCard app={app} csrf={csrf} live={live} />}
       {live?.splitData && app.status === "running" && <PreviewDataCard app={app} csrf={csrf} />}
       {app.status === "running" && <LogsCard app={app} sources={logSources} />}
 
@@ -608,7 +613,7 @@ export function AppDetailPage({
         <section class="card danger">
           <h2>Delete app</h2>
           <p class="muted">
-            This removes the container, the code, the database and all backups for <strong>{app.name}</strong>. It
+            This removes the container, the code{hasData(app) && ", the database"} and all {hasData(app) ? "backups" : "builds"} for <strong>{app.name}</strong>. It
             cannot be undone.
           </p>
           <form method="post" action={`/apps/${app.name}/delete`}>

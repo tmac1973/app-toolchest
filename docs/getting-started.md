@@ -12,7 +12,7 @@ cd ~/app-toolchest
 scripts/install.sh
 ```
 
-The script builds everything, builds the template image and starts two systemd user units. See [Installing](./install) for the details and the options.
+The script builds everything, builds the template images and starts two systemd user units. See [Installing](./install) for the details and the options.
 
 ## 2. Create the admin account
 
@@ -34,7 +34,7 @@ In a new, empty directory:
 
 > Create an app called `blockfall` with App Toolchest and build a small playable falling-blocks browser game with keyboard controls and a score. Check it with screenshots, then promote it to live.
 
-The agent creates the app, clones it next to you, and works through the loop that the app's `AGENTS.md` describes. When it's done:
+The agent picks a [template](./templates/static#when-to-choose-it) (you can name one), creates the app, clones it next to you, and works through the loop that the app's `AGENTS.md` describes. When it's done:
 
 | URL | What |
 | --- | --- |
@@ -44,7 +44,7 @@ The agent creates the app, clones it next to you, and works through the loop tha
 
 ## 5. Look around the manager
 
-The app's page in the manager shows the git history, promotions, backups and live logs. From there you can promote or roll back by hand, restore a backup, create a personal git token to clone the app yourself, or open a terminal in the container if you really need one.
+The app's page in the manager shows the git history, promotions, backups (if the app has data) and live logs. From there you can promote or roll back by hand, restore a backup, create a personal git token to clone the app yourself, or open a terminal in the container if you really need one.
 
 To see what an agent did to an app:
 
@@ -55,5 +55,5 @@ pnpm check-audit blockfall
 ## Next
 
 - [Configuration](./configuration): ports, data directory, LAN host.
-- [The web-pocketbase template](./templates/web-pocketbase): what's in an app and how it runs.
+- [The web-pocketbase template](./templates/web-pocketbase) and [the static template](./templates/static): what's in an app and how it runs.
 - [MCP tools](./reference/mcp-tools): every tool the agent can call.

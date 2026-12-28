@@ -29,7 +29,7 @@ User-facing docs (`docs/`, `README.md`, `AGENTS.md`) are written for publication
 - `main` is protected: no direct pushes. Work on a branch (`feat/…`, `fix/…`, `docs/…`, `ci/…`), push it and open a pull request with `gh pr create`. It merges once both CI jobs pass and the branch is up to date with `main`. Merges are squash-only and the PR title becomes the commit on `main`, so make the title a Conventional Commit.
 - Commit with `git add -A -- . ':!.claude'`: `.claude/` holds local, machine-specific files and is never committed.
 - Exact dependency versions, no ranges, in the workspace packages.
-- Caddy's version and checksums live in `deploy/caddy.pin`; bump them there (the comment says how) together with the template Containerfile's `caddy:` tag. A unit test checks they match.
+- Caddy's version and checksums live in `deploy/caddy.pin`; bump them there (the comment says how) together with the `caddy:` tag in every template's Containerfile. A unit test checks they match.
 - `pnpm-lock.yaml` must record pnpm itself (`packageManagerDependencies`), or CI's `pnpm install --frozen-lockfile` fails with `ERR_PNPM_FROZEN_LOCKFILE_WITH_OUTDATED_LOCKFILE`. The maintainer's global pnpm config has `pmOnFail: ignore`, which skips that entry, so after changing dependencies run `pnpm install --lockfile-only --config.pm-on-fail=download`.
 - Tests that run containers are `*.podman.test.ts`. They use their own data dir and ports, and must clean up their containers.
 

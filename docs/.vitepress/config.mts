@@ -44,6 +44,7 @@ export default defineConfig({
         text: "Templates",
         items: [
           { text: "web-pocketbase", link: "/templates/web-pocketbase" },
+          { text: "static", link: "/templates/static" },
           { text: "Writing a template", link: "/templates/authoring" },
         ],
       },

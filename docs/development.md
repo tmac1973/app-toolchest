@@ -5,9 +5,9 @@ App Toolchest is a pnpm workspace in TypeScript, run on Node.js 26.
 | Path | What |
 | --- | --- |
 | `packages/manager` | the manager: web UI, MCP server, OAuth, git server, releases, headless browser |
-| `packages/agent` | the in-container agent, bundled into the template image |
+| `packages/agent` | the in-container agent, bundled into the template images |
 | `packages/shared` | schemas and rules both sides share |
-| `templates/web-pocketbase` | the template image (`image/`) and starter repository (`starter/`) |
+| `templates/<id>` | each template's manifest, image (`image/`) and starter repository (`starter/`) |
 | `deploy/` | the host Caddyfile and systemd unit templates |
 | `scripts/` | install, uninstall, test setup |
 | `docs/` | this site (VitePress) |
@@ -23,7 +23,7 @@ pnpm install          # also downloads headless Chromium for the preview tools
 pnpm gate             # everything CI runs
 ```
 
-`pnpm gate` runs, in order: `typecheck`, `lint`, `test` (unit tests), `build`, and `test:podman` (integration tests against real containers). The Podman tests need rootless Podman with its API socket (`systemctl --user enable --now podman.socket`), Caddy 2.7 or newer on your `PATH` (`scripts/fetch-caddy.sh ~/.local/bin` installs the pinned version) and git. On first run they build the template image, which takes a few minutes.
+`pnpm gate` runs, in order: `typecheck`, `lint`, `test` (unit tests), `build`, and `test:podman` (integration tests against real containers). The Podman tests need rootless Podman with its API socket (`systemctl --user enable --now podman.socket`), Caddy 2.7 or newer on your `PATH` (`scripts/fetch-caddy.sh ~/.local/bin` installs the pinned version) and git. On first run they build the template images, which takes a few minutes.
 
 To run the manager from source while you work on it:
 
@@ -45,7 +45,7 @@ GitHub Actions runs on every push to `main` and on every pull request:
 - **Checks**: installs Chromium's libraries from the list in `scripts/check-deps.sh` and checks that Chromium starts (so the list can't quietly go stale), then typecheck, lint, unit tests, build, and a docs build (which fails on broken links).
 - **Podman integration**: the Podman tests on an Ubuntu 26.04 runner with Podman 5, and the Caddy pinned in `deploy/caddy.pin`.
 
-Dependabot keeps the workflow actions current. It can't see Caddy: to bump it, change `deploy/caddy.pin` (the file says where the checksums come from) and the `caddy:` tag in `templates/web-pocketbase/image/Containerfile` together. A unit test fails if they disagree.
+Dependabot keeps the workflow actions current. It can't see Caddy: to bump it, change `deploy/caddy.pin` (the file says where the checksums come from) and the `caddy:` tag in every `templates/*/image/Containerfile` together. A unit test fails if they disagree.
 
 The docs site is rebuilt and published to GitHub Pages on every push to `main`.
 
@@ -69,7 +69,8 @@ Some of this is enforced by tests, so CI fails when the docs fall behind:
 
 - `docs/reference/mcp-tools.md` must match the server's tool list exactly.
 - Every config key and its environment variable must appear in `docs/configuration.md`.
-- Every tool an agent uses after cloning must be mentioned in the template's `AGENTS.md`.
+- Every tool an agent uses after cloning must be mentioned in each template's `AGENTS.md`.
+- Every template needs a page `docs/templates/<id>.md` that names its current version, linked from the sidebar and the README.
 - The Chromium package lists in `docs/install.md` must match the ones in `scripts/check-deps.sh`.
 - The docs build fails on any broken internal link.
 

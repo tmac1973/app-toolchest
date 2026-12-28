@@ -1,0 +1,22 @@
+# App Toolchest template: static
+# Node 26 (Vite dev server + builds), Caddy (live site), git, and the
+# toolchest agent as the main process under tini. No backend.
+
+FROM docker.io/library/caddy:2.11.9 AS caddy
+
+FROM docker.io/library/node:26-bookworm-slim
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git tini ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=caddy /usr/bin/caddy /usr/local/bin/caddy
+COPY Caddyfile /etc/caddy/Caddyfile
+# The manager adds both files to the build context.
+COPY agent.mjs template.json /opt/toolchest/
+
+LABEL io.toolchest.template="static" io.toolchest.template.version="1.0.0"
+
+WORKDIR /app/src
+EXPOSE 5173 8080 7070
+ENTRYPOINT ["tini", "--", "node", "/opt/toolchest/agent.mjs"]

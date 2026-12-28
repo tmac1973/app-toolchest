@@ -3,7 +3,6 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { agentApi } from "@toolchest/shared";
@@ -11,7 +10,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { seal } from "../crypto.js";
 import { apps as appsTable } from "../db/schema.js";
-import { freePort, insertAppRow, issueTestToken, makeDeps, startManager, templatesWithPlain, type TestDeps } from "../testing/stack.test-helper.js";
+import { freePort, insertAppRow, issueTestToken, makeDeps, startManager, type TestDeps } from "../testing/stack.test-helper.js";
 import { MIGRATION_EXAMPLES } from "./tools/pocketbase.js";
 
 const AGENT_TOKEN = "agent-test-token";
@@ -126,7 +125,7 @@ async function connect(accessToken: string): Promise<Client> {
 beforeAll(async () => {
   const port = await freePort();
   root = mkdtempSync(join(tmpdir(), "tc-mcp-"));
-  deps = makeDeps({ TC_LISTEN: `127.0.0.1:${port}`, TC_PUBLIC_URL: `http://127.0.0.1:${port}` }, templatesWithPlain(join(root, "templates")));
+  deps = makeDeps({ TC_LISTEN: `127.0.0.1:${port}`, TC_PUBLIC_URL: `http://127.0.0.1:${port}` });
   ({ server } = await startManager(deps));
   base = `http://127.0.0.1:${port}`;
   const agentPort = await startFakeAgent();
@@ -138,7 +137,7 @@ beforeAll(async () => {
     .run();
   insertAppRow(deps, "beta", "running");
   insertAppRow(deps, "gamma", "stopped");
-  insertAppRow(deps, "simple", "running", "plain");
+  insertAppRow(deps, "simple", "running", "static");
   const { accessToken } = await issueTestToken(deps, { apps: ["alpha", "gamma"] });
   client = await connect(accessToken);
 });
@@ -355,15 +354,15 @@ describe("MCP runtime tools", () => {
     const c = await connect((await issueTestToken(deps, { apps: ["simple", "alpha"] })).accessToken);
     const records = await call("pb_records", { app: "simple", collection: "notes" }, c);
     expect(records.isError).toBe(true);
-    expect(records.text).toContain("App 'simple' does not use PocketBase (template plain, backend none)");
+    expect(records.text).toContain("App 'simple' does not use PocketBase (template static, backend none)");
     const backup = await call("app_backup", { app: "simple" }, c);
     expect(backup.isError).toBe(true);
     expect(backup.text).toContain("This app has no data to back up.");
     expect((await call("app_backups", { app: "simple" }, c)).json).toEqual({ app: "simple", backups: [] });
-    expect((await call("app_status", { app: "simple" }, c)).json).toMatchObject({ template: "plain", backend: "none" });
+    expect((await call("app_status", { app: "simple" }, c)).json).toMatchObject({ template: "static", backend: "none" });
     expect((await call("app_status", { app: "alpha" }, c)).json).toMatchObject({ backend: "pocketbase" });
     const { templates } = (await call("templates_list", {}, c)).json as { templates: { id: string; backend: string }[] };
-    expect(Object.fromEntries(templates.map((t) => [t.id, t.backend]))).toMatchObject({ "web-pocketbase": "pocketbase", plain: "none" });
+    expect(Object.fromEntries(templates.map((t) => [t.id, t.backend]))).toEqual({ "web-pocketbase": "pocketbase", static: "none" });
     await c.close();
   });
 
@@ -437,11 +436,19 @@ describe("MCP runtime tools", () => {
   });
 });
 
-describe("AGENTS.md", () => {
-  const agentsMd = readFileSync(
-    fileURLToPath(new URL("../../../../templates/web-pocketbase/starter/AGENTS.md", import.meta.url)),
-    "utf8",
-  );
+describe.each([
+  ["web-pocketbase", "alpha"],
+  ["static", "simple"],
+])("AGENTS.md of %s", (template, app) => {
+  let agentsMd: string;
+  let client: Client;
+
+  beforeAll(async () => {
+    agentsMd = readFileSync(join(deps.templates.get(template).starterDir, "AGENTS.md"), "utf8");
+    // Sees only what an app on this template needs.
+    client = await connect((await issueTestToken(deps, { apps: [app] })).accessToken);
+  });
+  afterAll(() => client.close());
 
   it("names only tools the server has", async () => {
     const { tools } = await client.listTools();
@@ -459,7 +466,11 @@ describe("AGENTS.md", () => {
     expect(missing).toEqual([]);
   });
 
-  it("shows the same notes migration as pb_migration_example", () => {
+  it.runIf(template === "static")("does not mention PocketBase", () => {
+    expect(agentsMd).not.toMatch(/pocketbase|pb_|migration/i);
+  });
+
+  it.runIf(template === "web-pocketbase")("shows the same notes migration as pb_migration_example", () => {
     expect(agentsMd).toContain(MIGRATION_EXAMPLES.create_collection.code.trimEnd());
   });
 });

@@ -81,8 +81,10 @@ else
   CADDY_BIN="$DATA_DIR/bin/caddy"
 fi
 
-step "Building the template image (first run takes a few minutes)"
-pnpm --filter @toolchest/manager build-template web-pocketbase
+step "Building the template images (first run takes a few minutes)"
+for template in "$INSTALL_DIR"/templates/*/; do
+  pnpm --filter @toolchest/manager build-template "$(basename "$template")"
+done
 
 step "Writing the Caddyfile and manager wrapper"
 NEW_CADDYFILE="$(pnpm -s --filter @toolchest/manager install-helper caddyfile)"

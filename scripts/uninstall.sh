@@ -57,7 +57,7 @@ if [ "$PURGE" = 1 ]; then
     podman rm -f "tc-old-$(basename "$dir")" >/dev/null 2>&1 || true
   done
   rm -rf -- "${DATA_DIR:?}"
-  echo "Purged. The template images stay; remove them with: podman rmi \$(podman images -q localhost/toolchest/web-pocketbase)"
+  echo "Purged. The template images stay; remove them with: podman rmi \$(podman images -q 'localhost/toolchest/*')"
 else
   echo "==> Kept app data${DATA_DIR:+ in $DATA_DIR}. App containers keep running until stopped or the host reboots."
   echo "    Run scripts/install.sh again to bring everything back, or add --purge to delete it."

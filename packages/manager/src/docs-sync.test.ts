@@ -21,6 +21,14 @@ describe("docs stay in sync with the code", () => {
     expect(doc("reference/mcp-tools.md")).toBe(renderToolReference(await listAllTools(deps)));
   });
 
+  it("every template has a page that names its version, and the sidebar and README link it", () => {
+    for (const { id, version } of deps.templates.list()) {
+      expect(doc(`templates/${id}.md`)).toContain(`\`${id}\` ${version}`);
+      expect(doc(".vitepress/config.mts")).toContain(`/templates/${id}"`);
+      expect(repoFile("README.md")).toContain(`docs/templates/${id}.md`);
+    }
+  });
+
   it("docs/configuration.md lists every config key and environment variable", () => {
     const page = doc("configuration.md");
     const missing = Object.entries(ENV_KEYS).filter(([key, env]) => !page.includes(`\`${key}\``) || !page.includes(`\`${env}\``));
