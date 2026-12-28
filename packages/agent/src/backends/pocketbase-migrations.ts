@@ -1,7 +1,7 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { MigrationsResponse } from "@toolchest/shared/agent-api";
-import { readText, writeAtomic } from "./files.js";
+import { readText, writeAtomic } from "../files.js";
 
 const APPLIED_FILE = ".tc-applied.json";
 

@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import type { MountName } from "@toolchest/shared";
 import { audit } from "../audit.js";
 import type { Db } from "../db/index.js";
 import type { PushHandler } from "../git/post-receive.js";
@@ -14,8 +15,8 @@ import { appPaths, containerName, oldContainerName, type AppPaths } from "./path
 import { AppError, type AppService, type AppView } from "./service.js";
 
 const run = promisify(execFile);
-/** What the containers write to. `build` is scratch space and empty between promotes. */
-const DATA_DIRS = ["src", "pbData", "live"] as const satisfies (keyof AppPaths)[];
+/** What the containers write to, as far as the app has it. `build` is scratch space and empty between promotes. */
+const DATA_DIRS = ["src", "pb_data", "live"] as const satisfies MountName[];
 
 export interface DataStepApp {
   name: string;
@@ -162,7 +163,7 @@ export class UpgradeService {
     building.catch(() => {});
     await Promise.race([building, cancel.promise]).finally(cancel.dispose);
     job.signal.throwIfAborted();
-    if (info.wasRunning) {
+    if (info.wasRunning && template.backend !== "none") {
       job.step("backup");
       await this.d.backups.create(name, actor);
     }
@@ -184,7 +185,7 @@ export class UpgradeService {
     const partial = `${copyDir(paths)}.partial`;
     rmSync(partial, { recursive: true, force: true });
     mkdirSync(partial, { recursive: true });
-    for (const key of DATA_DIRS) await copyTree(paths[key], join(partial, key));
+    for (const key of DATA_DIRS) if (existsSync(paths[key])) await copyTree(paths[key], join(partial, key));
     renameSync(partial, copyDir(paths));
     job.signal.throwIfAborted();
     await this.d.reached?.("copied");
@@ -248,7 +249,8 @@ export class UpgradeService {
       for (const step of this.steps(this.d.apps.get(name)!.template, info).reverse()) await step.down({ name, paths });
       for (const key of DATA_DIRS) {
         rmSync(paths[key], { recursive: true, force: true, maxRetries: 3 });
-        await copyTree(join(copy, key), paths[key]);
+        // The copy is complete, so what it lacks the app did not have either.
+        if (existsSync(join(copy, key))) await copyTree(join(copy, key), paths[key]);
       }
       // The copy may be older than the last push, if undoing had to wait for a restart.
       await this.d.pushes.checkoutCurrent(name);

@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { runningAgent, type McpContext } from "../context.js";
+import type { AgentClient } from "../../apps/agent-client.js";
+import { requireApp, runningAgent, ToolError, type McpContext } from "../context.js";
 import { defineTool } from "../tool.js";
 import { appArg } from "./runtime.js";
 
@@ -116,6 +117,24 @@ export function shapeCollections(raw: unknown) {
   };
 }
 
+/** Part of the server instructions for connections that have these tools. */
+export const POCKETBASE_HINT = "In an app with PocketBase, check the schema with pb_collections and data with pb_records.";
+
+/** Whether the pb_* tools can be of use: a granted app has PocketBase, or the client may create one that does. */
+export function mayUsePocketBase(ctx: McpContext): boolean {
+  const { apps } = ctx.deps;
+  return ctx.grants.createApps || [...ctx.grants.apps].some((name) => apps.get(name)?.backend === "pocketbase");
+}
+
+function pocketBaseAgent(ctx: McpContext, app: string): AgentClient {
+  requireApp(ctx, app);
+  const view = ctx.deps.apps.get(app);
+  if (view && view.backend !== "pocketbase") {
+    throw new ToolError(`App '${app}' does not use PocketBase (template ${view.template}, backend ${view.backend ?? "unknown"}). AGENTS.md in its repository explains how it stores data.`);
+  }
+  return runningAgent(ctx, app);
+}
+
 export function registerPocketBaseTools(server: McpServer, ctx: McpContext): void {
   defineTool(
     server,
@@ -128,7 +147,7 @@ export function registerPocketBaseTools(server: McpServer, ctx: McpContext): voi
       input: { app: appArg },
       annotations: { readOnlyHint: true },
     },
-    async ({ app }) => shapeCollections(await runningAgent(ctx, app).pbCollections()),
+    async ({ app }) => shapeCollections(await pocketBaseAgent(ctx, app).pbCollections()),
   );
 
   defineTool(
@@ -150,7 +169,7 @@ export function registerPocketBaseTools(server: McpServer, ctx: McpContext): voi
       annotations: { readOnlyHint: true },
     },
     async ({ app, collection, filter, sort, page, per_page }) =>
-      runningAgent(ctx, app).pbRecords({
+      pocketBaseAgent(ctx, app).pbRecords({
         collection,
         page,
         perPage: per_page,
@@ -170,7 +189,7 @@ export function registerPocketBaseTools(server: McpServer, ctx: McpContext): voi
       input: { app: appArg },
       annotations: { readOnlyHint: true },
     },
-    async ({ app }) => runningAgent(ctx, app).pbMigrations(),
+    async ({ app }) => pocketBaseAgent(ctx, app).pbMigrations(),
   );
 
   defineTool(

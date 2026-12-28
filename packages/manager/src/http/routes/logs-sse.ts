@@ -2,13 +2,23 @@ import { agentApi } from "@toolchest/shared";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { LogsPanel } from "../../ui/pages/app-detail.js";
-import type { AppEnv } from "../context.js";
+import type { AppEnv, Deps } from "../context.js";
 import { requireAdmin } from "../middleware/require-admin.js";
 
-export type LogFilter = agentApi.LogSource | "all";
+/** A well-formed source name, else `all`. */
+export function parseLogFilter(raw: string | undefined): string {
+  return agentApi.LogSource.catch("all").parse(raw);
+}
 
-export function parseLogFilter(raw: string | undefined): LogFilter {
-  return raw && (agentApi.logSources as readonly string[]).includes(raw) ? (raw as agentApi.LogSource) : "all";
+/** What the source filter offers: the processes the app has now, or those of its template if the agent does not answer. */
+export async function logSources({ apps, templates }: Deps, name: string): Promise<string[]> {
+  let processes: string[];
+  try {
+    processes = (await apps.agent(name).status()).processes.map((p) => p.name);
+  } catch {
+    processes = templates.list().find((t) => t.id === apps.get(name)?.template)?.processes ?? [];
+  }
+  return ["all", ...processes, ...agentApi.agentLogSources];
 }
 
 const POLL_MS = 1000;
@@ -72,10 +82,10 @@ export const logsSseRoutes = new Hono<AppEnv>();
 logsSseRoutes.use("/apps/:app/logs/*", requireAdmin);
 
 /** The logs panel for one source; the source filter swaps it in. */
-logsSseRoutes.get("/apps/:app/logs/panel", (c) => {
+logsSseRoutes.get("/apps/:app/logs/panel", async (c) => {
   const name = c.req.param("app");
   if (!c.var.deps.apps.get(name)) return c.text("No such app.", 404);
-  return c.html(LogsPanel({ app: name, source: parseLogFilter(c.req.query("source")) }));
+  return c.html(LogsPanel({ app: name, sources: await logSources(c.var.deps, name), source: parseLogFilter(c.req.query("source")) }));
 });
 
 /**

@@ -72,7 +72,7 @@ describe("TemplateRegistry", () => {
   it("loads web-pocketbase and rejects unknown ids", () => {
     const registry = new TemplateRegistry();
     const t = registry.get("web-pocketbase");
-    expect(t).toMatchObject({ version: "1.1.0", image: "localhost/toolchest/web-pocketbase:1.1.0" });
+    expect(t).toMatchObject({ version: "1.2.0", image: "localhost/toolchest/web-pocketbase:1.2.0" });
     expect(registry.list().map((x) => x.id)).toContain("web-pocketbase");
     expect(() => registry.get("nope")).toThrow(/Unknown template "nope"/);
   });
@@ -102,7 +102,7 @@ describe("web-pocketbase container", () => {
       },
       binds: [
         { hostPath: join(root, "src"), containerPath: template.mounts.src },
-        { hostPath: join(root, "pb_data"), containerPath: template.mounts.pb_data },
+        { hostPath: join(root, "pb_data"), containerPath: template.mounts.pb_data! },
         { hostPath: join(root, "live"), containerPath: template.mounts.live },
         { hostPath: join(root, "build"), containerPath: template.mounts.build },
       ],
@@ -150,6 +150,9 @@ describe("web-pocketbase container", () => {
     );
     expect(status.processes.map((p) => p.name).sort()).toEqual(["caddy", "pocketbase", "vite"]);
     expect(status.lastJob).toMatchObject({ type: "sync", status: "succeeded" });
+    expect(status).toMatchObject({ ready: true });
+    expect(status.processes.every((p) => p.wanted)).toBe(true);
+    expect((await fetch(`http://127.0.0.1:${ports.live}/_toolchest/health`)).status).toBe(200);
   });
 
   it("proxies PocketBase on both the preview and live ports", async () => {

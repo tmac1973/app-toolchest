@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } fr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { z } from "zod";
+import { TemplateManifest } from "@toolchest/shared";
 import type { ContainerRuntime } from "../runtime/types.js";
 
 /** Repo `templates/`, the same relative path from `src/templates` and `dist/templates`. */
@@ -11,20 +11,7 @@ export const DEFAULT_TEMPLATES_DIR = fileURLToPath(new URL("../../../../template
 /** The bundled in-container agent that every template image embeds. */
 export const DEFAULT_AGENT_BUNDLE = fileURLToPath(new URL("../../../agent/dist/agent.mjs", import.meta.url));
 
-const port = z.number().int().min(1).max(65535);
-
-const TemplateManifest = z.object({
-  id: z.string().regex(/^[a-z0-9-]+$/),
-  version: z.string().regex(/^\d+\.\d+\.\d+$/),
-  title: z.string().min(1),
-  description: z.string(),
-  image: z.string().min(1),
-  ports: z.object({ preview: port, live: port, agent: port }),
-  mounts: z.object({ src: z.string(), pb_data: z.string(), live: z.string(), build: z.string() }),
-  resources: z.object({ memoryMb: z.number().int().min(128), cpus: z.number().positive() }),
-});
-
-export interface Template extends z.infer<typeof TemplateManifest> {
+export interface Template extends TemplateManifest {
   /** Directory holding template.json, image/ and starter/. */
   dir: string;
   imageContextDir: string;
@@ -43,7 +30,7 @@ export class TemplateRegistry {
       if (!existsSync(manifestPath)) continue;
       const parsed = TemplateManifest.safeParse(JSON.parse(readFileSync(manifestPath, "utf8")));
       if (!parsed.success) {
-        throw new Error(`Invalid ${manifestPath}: ${parsed.error.issues.map((i) => i.message).join("; ")}`);
+        throw new Error(`Invalid ${manifestPath}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "(file)"}: ${i.message}`).join("; ")}`);
       }
       if (parsed.data.id !== entry.name) {
         throw new Error(`${manifestPath}: id "${parsed.data.id}" must match its directory name "${entry.name}"`);
@@ -89,7 +76,8 @@ export interface EnsureImageOptions {
 /**
  * Build the template's image if it does not exist yet. The image tag carries
  * the template version, so existing apps keep their image when a template
- * changes. Returns true if it built.
+ * changes. The build context is `image/` plus the agent and template.json,
+ * which tells the agent what to run. Returns true if it built.
  */
 export async function ensureImage(
   runtime: ContainerRuntime,
@@ -107,6 +95,7 @@ export async function ensureImage(
   try {
     cpSync(template.imageContextDir, context, { recursive: true });
     cpSync(agentBundle, join(context, "agent.mjs"));
+    cpSync(join(template.dir, "template.json"), join(context, "template.json"));
     await runtime.buildImage(context, template.image, opts.onLog);
   } finally {
     rmSync(context, { recursive: true, force: true });

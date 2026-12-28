@@ -35,7 +35,7 @@ App Toolchest has four moving parts: a manager, a host Caddy, one container per 
 - **MCP server.** Stateless Streamable HTTP at `/mcp`, guarded by OAuth 2.1 (PKCE, dynamic client registration). Each connection has grants: "create apps" and a list of apps. Tools that take an app check the grant first. Every tool call is written to the audit log.
 - **Git server.** Smart HTTP at `/git/<app>.git`, with per-app tokens. A push to `main` triggers a sync of the preview.
 - **Jobs.** Create, promote, rollback, backup, restore, process restarts and `app_exec` run as jobs with a row in SQLite, so a client can start one and poll it from later requests. Promote, rollback, backup and restore take turns per app, and at most five may wait. After a restart, unfinished jobs are marked failed, an interrupted promote is recorded as whatever the app really serves, and a half-created app is removed.
-- **Releases.** Promote backs up PocketBase, builds the commit (`npm run build`) in a separate directory, and only switches live if the build passes. The newest five builds are kept for rollback.
+- **Releases.** Promote backs up the app's data if it has any, builds the commit (`npm run build`) in a separate directory, and only switches live if the build passes. The newest five builds are kept for rollback.
 - **Headless browser.** Playwright Chromium for `preview_screenshot` and `preview_console`. Pages may only navigate within the app's own preview and live hosts.
 - **SQLite.** Apps, ports, tokens, OAuth clients and grants, promotions, backups, jobs and the audit log, through Drizzle.
 - **Upgrades.** An app moves to a newer template version only when the owner asks for it in the web UI. The upgrade job stops the container, copies the app's files, renames the old container to `tc-old-<app>` and creates a new one with the same ports, directories and secrets. Once the new one is healthy, its version is stored and the old container and the copy are removed. Any failure before that point puts both back.
@@ -49,11 +49,13 @@ One Caddy for the whole host, started from a generated Caddyfile and changed at 
 
 ## App containers
 
-Built from a template. The MVP has one, `web-pocketbase`: Vite + TypeScript on the front, PocketBase for auth and data, Caddy for the live site. Each container gets three host ports on `127.0.0.1` (preview, live, agent) from the configured range, and bind mounts for the source, PocketBase data, live build and build cache under `<dataDir>/apps/<name>/`.
+Built from a [template](./templates/authoring), which declares its backend, processes and directories. Nothing else in the manager assumes a particular stack, except the `pb_*` tools and the PocketBase superuser it creates for apps on that backend. The MVP has one template, `web-pocketbase`: Vite + TypeScript on the front, PocketBase for auth and data, Caddy for the live site. Each container gets three host ports on `127.0.0.1` (preview, live, agent) from the configured range, and bind mounts for the directories the template declares (source, live build, build cache and, here, PocketBase data) under `<dataDir>/apps/<name>/`.
 
 ## Agent
 
-`packages/agent`, bundled into the image as one file. It supervises Vite, PocketBase and Caddy, keeps a ring buffer of their logs, and runs jobs (sync, build, activate, backup, restore) one at a time. Up to 20 more can wait, and a job can be cancelled until the moment it switches the live release. The agent is part of the image, so an app keeps the agent it was created with; `features` in its status tells the manager what that agent supports. The manager calls it on its loopback port with a per-app token. The agent never talks to the outside.
+`packages/agent`, bundled into the image as one file. It supervises Vite, Caddy and the backend's processes, keeps a ring buffer of their logs, and runs jobs (sync, build, activate, backup, restore) one at a time. Up to 20 more can wait, and a job can be cancelled until the moment it switches the live release. The agent is part of the image, so an app keeps the agent it was created with; `features` in its status tells the manager what that agent supports. The manager calls it on its loopback port with a per-app token. The agent never talks to the outside.
+
+What differs between backends sits in a driver (`packages/agent/src/backends/`): which processes to run, what to do after a sync, and how to back up and restore. The agent picks it from the `template.json` in the image. Its status says `ready` once every process that should run is running and the driver can serve requests. The manager calls an app healthy when the agent is ready with no job in progress, the preview answers, and so does `/_toolchest/health` on the live port. Images from before 1.2.0 have neither, so for them it checks each process and PocketBase's own health route.
 
 ## The edit loop
 
@@ -67,7 +69,7 @@ Built from a template. The MVP has one, `web-pocketbase`: Vite + TypeScript on t
 
 | Path | What |
 | --- | --- |
-| `packages/shared` | Zod schemas for the agent API, app name rules |
+| `packages/shared` | Zod schemas for the agent API and `template.json`, app name rules |
 | `packages/manager` | the manager |
 | `packages/agent` | the in-container agent |
 | `templates/web-pocketbase` | the template's image (`image/`) and starter repo (`starter/`, including `AGENTS.md`) |

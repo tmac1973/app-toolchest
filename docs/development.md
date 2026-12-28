@@ -58,6 +58,7 @@ The docs live in `docs/` and are published at <https://tmac1973.github.io/app-to
 | an MCP tool (name, description, arguments, annotations) or the server instructions | run `pnpm docs:gen` and commit `docs/reference/mcp-tools.md`; also `templates/*/starter/AGENTS.md` if agents should use it differently |
 | a config key, default or environment variable | `docs/configuration.md` |
 | install, uninstall, the systemd units, or a prerequisite and its minimum version | `docs/install.md` (and `scripts/check-deps.sh` for prerequisites) |
+| the manifest, the backend drivers or what an image must contain | `docs/templates/authoring.md` |
 | a template (stack, versions, rules, push or promote behaviour) | `docs/templates/<template>.md` and the template's `AGENTS.md` |
 | OAuth, grants or how clients connect | `docs/connect-harness.md` |
 | networking, Caddy or LAN behaviour | `docs/lan-access.md`, `docs/configuration.md` |

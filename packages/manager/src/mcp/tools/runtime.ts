@@ -1,7 +1,9 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { agentLogSources } from "@toolchest/shared/agent-api";
 import { z } from "zod";
+import type { AgentClient } from "../../apps/agent-client.js";
 import { MAIN } from "../../git/repos.js";
-import { requireApp, runningAgent, type McpContext } from "../context.js";
+import { requireApp, runningAgent, ToolError, type McpContext } from "../context.js";
 import { startBackup, startPromote, startRollback } from "../../jobs/operations.js";
 import { formatLogLines, jobSummary, promotionOut, truncateTail } from "../format.js";
 import { finished } from "./jobs.js";
@@ -10,6 +12,22 @@ import { defineTool } from "../tool.js";
 export const appArg = z.string().describe("App name, as returned by apps_list or apps_create.");
 const LOG_CHARS = 60_000;
 const RESTART_SETTLE_MS = 30_000;
+
+/**
+ * The processes a name means in this app. Asks the running agent, because an
+ * app on an older template version can have other ones than the template now.
+ * `pocketbase` always works for a PocketBase app, also where preview and live
+ * have one each.
+ */
+async function processesFor(ctx: McpContext, app: string, agent: AgentClient, name: string): Promise<string[]> {
+  const known = (await agent.status()).processes.map((p) => p.name);
+  if (known.includes(name)) return [name];
+  if (name === "pocketbase" && ctx.deps.apps.get(app)?.backend === "pocketbase") {
+    const both = known.filter((p) => p.startsWith("pocketbase-"));
+    if (both.length) return both;
+  }
+  throw new ToolError(`App '${app}' has no process '${name}'. It has: ${known.join(", ")}.`);
+}
 
 export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
   const { apps, releases, backups, repos, jobs } = ctx.deps;
@@ -22,10 +40,10 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     {
       title: "App logs",
       description:
-        "Recent log lines from the app's container, oldest first, as `[time source] text` (`source!` marks stderr). Use after app_sync_status reports a failure, or when the preview misbehaves. Sources: vite (dev server and build errors), pocketbase (API and migration errors), caddy, job (sync/build/backup output), agent.",
+        "Recent log lines from the app's container, oldest first, as `[time source] text` (`source!` marks stderr). Use after app_sync_status reports a failure, or when the preview misbehaves. Sources: vite (dev server and build errors), caddy, job (sync/build/backup output), agent, and the backend's process if the app has one, e.g. pocketbase (API and migration errors). app_status lists the processes.",
       input: {
         app: appArg,
-        source: z.enum(["pocketbase", "vite", "caddy", "job", "agent", "all"]).default("all"),
+        source: z.string().max(32).default("all").describe("all, job, agent, or a process name."),
         tail: z.number().int().min(1).max(2000).default(200).describe("How many of the newest lines to return."),
         since: z.iso.datetime({ offset: true }).optional().describe("Only lines after this ISO 8601 time."),
       },
@@ -33,11 +51,11 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     },
     async ({ app, source, tail, since }) => {
       const agent = runningAgent(ctx, app);
-      const { lines } = await agent.logs({
-        source,
-        tail,
-        ...(since ? { since: new Date(since).getTime() } : {}),
-      });
+      const sources = ["all", ...agentLogSources].includes(source) ? [source] : await processesFor(ctx, app, agent, source);
+      const query = { tail, ...(since ? { since: new Date(since).getTime() } : {}) };
+      const found = await Promise.all(sources.map((s) => agent.logs({ source: s, ...query })));
+      const lines = found.flatMap((f) => f.lines);
+      if (sources.length > 1) lines.sort((a, b) => a.ts - b.ts).splice(0, Math.max(0, lines.length - tail));
       if (lines.length === 0) return `No ${source === "all" ? "" : `${source} `}log lines${since ? ` since ${since}` : ""}.`;
       return truncateTail(formatLogLines(lines), LOG_CHARS);
     },
@@ -50,18 +68,20 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Restart app processes",
       description:
-        "Restart processes inside the app's container: vite (preview dev server), pocketbase, caddy, or all. Use when a process is stuck or crashed. PocketBase also applies pending migrations when it restarts. Returns their states once they are up (or crashed), or a job_id for job_status if that takes longer than 40 seconds.",
+        "Restart processes inside the app's container: vite (preview dev server), caddy, the backend's process if the app has one (e.g. pocketbase), or all. Use when a process is stuck or crashed. PocketBase also applies pending migrations when it restarts. Returns their states once they are up (or crashed), or a job_id for job_status if that takes longer than 40 seconds.",
       input: {
         app: appArg,
-        process: z.enum(["pocketbase", "vite", "caddy", "all"]).default("all"),
+        process: z.string().max(32).default("all").describe("all, or a process name as app_status lists them."),
       },
     },
     async ({ app, process }) => {
       const agent = runningAgent(ctx, app);
+      const names = process === "all" ? ["all"] : await processesFor(ctx, app, agent, process);
       const job = jobs.start({ ...who, type: "restart", app }, async () => {
-        let status = await agent.restart(process);
+        let status = await agent.restart(names[0]!);
+        for (const name of names.slice(1)) status = await agent.restart(name);
         // A restarted process is "starting" until it is up; wait so the answer is the real outcome.
-        const watched = (s: typeof status) => s.processes.filter((p) => process === "all" || p.name === process);
+        const watched = (s: typeof status) => s.processes.filter((p) => process === "all" || names.includes(p.name));
         const deadline = Date.now() + RESTART_SETTLE_MS;
         while (watched(status).some((p) => p.state === "starting") && Date.now() < deadline) {
           await new Promise((r) => setTimeout(r, 500));
@@ -85,7 +105,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Push and sync status",
       description:
-        "Call after every `git push toolchest main`. Shows whether the pushed commit reached the preview: the commit at the head of main, the commit checked out for the preview, the commit the container last synced, and the current and last job with exit code and log tail (npm ci and PocketBase migration errors show here). `state` is synced, syncing or failed.",
+        "Call after every `git push toolchest main`. Shows whether the pushed commit reached the preview: the commit at the head of main, the commit checked out for the preview, the commit the container last synced, and the current and last job with exit code and log tail (npm ci and migration errors show here). `state` is synced, syncing or failed.",
       input: { app: appArg },
       annotations: { readOnlyHint: true },
     },
@@ -125,7 +145,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Promote to live",
       description:
-        "Publish a commit to the app's live URL: back up PocketBase data, run `npm ci && npm run build` for that commit in a separate directory, then switch live to it. Returns a job_id at once: call job_status with it until the job has finished. If the backup or build fails, live keeps serving the old version and job_status returns the build log.",
+        "Publish a commit to the app's live URL: back up its data if it has any, run `npm ci && npm run build` for that commit in a separate directory, then switch live to it. Returns a job_id at once: call job_status with it until the job has finished. If the backup or build fails, live keeps serving the old version and job_status returns the build log.",
       input: {
         app: appArg,
         ref: z
@@ -157,7 +177,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Roll back live",
       description:
-        "Switch the live site back to an earlier promoted build (default: the newest one that is not live now). Code only: PocketBase data and migrations are not rolled back. Get ids from app_promotions. If another job of this app is still running, returns a job_id for job_status.",
+        "Switch the live site back to an earlier promoted build (default: the newest one that is not live now). Code only: data and migrations are not rolled back. Get ids from app_promotions. If another job of this app is still running, returns a job_id for job_status.",
       input: {
         app: appArg,
         promotion_id: z.number().int().positive().optional().describe("Promotion id from app_promotions."),
@@ -197,7 +217,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Back up data",
       description:
-        "Take a manual backup of the app's PocketBase data (database and uploaded files). app_promote already backs up before each promote. Restoring is done by the owner in the App Toolchest UI. If it takes longer than 40 seconds, returns a job_id for job_status.",
+        "Take a manual backup of the app's data (with PocketBase: database and uploaded files). Fails if the app has no data. app_promote already backs up before each promote. Restoring is done by the owner in the App Toolchest UI. If it takes longer than 40 seconds, returns a job_id for job_status.",
       input: { app: appArg },
     },
     async ({ app }) => {
@@ -212,7 +232,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     "app_backups",
     {
       title: "List backups",
-      description: "The app's PocketBase data backups, newest first, with size and why each was taken (promote or manual).",
+      description: "Backups of the app's data, newest first, with size and why each was taken (promote or manual).",
       input: { app: appArg },
       annotations: { readOnlyHint: true },
     },

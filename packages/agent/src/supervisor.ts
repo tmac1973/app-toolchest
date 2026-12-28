@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import type { LogSource, ProcessName, ProcessState, ProcessStatus } from "@toolchest/shared/agent-api";
+import type { ProcessName, ProcessState, ProcessStatus } from "@toolchest/shared/agent-api";
+import type { AgentConfig } from "./config.js";
 import { forEachLine } from "./lines.js";
 import type { LogStore } from "./logs.js";
 
@@ -12,6 +13,17 @@ export interface ManagedProcessOptions {
   killTimeoutMs: number;
   /** A run longer than this resets the backoff. */
   stableAfterMs?: number;
+}
+
+/** The usual options for a process of this agent: it runs in the app's source directory. */
+export function processOptions(config: AgentConfig, logs: LogStore): ManagedProcessOptions {
+  return {
+    cwd: config.srcDir,
+    logs,
+    backoffBaseMs: config.backoffBaseMs,
+    backoffMaxMs: config.backoffMaxMs,
+    killTimeoutMs: config.killTimeoutMs,
+  };
 }
 
 /**
@@ -42,6 +54,7 @@ export class ManagedProcess {
       pid: this.child?.pid ?? null,
       restarts: this.restarts,
       startedAt: this.startedAt,
+      wanted: this.wanted,
     };
   }
 
@@ -81,7 +94,7 @@ export class ManagedProcess {
 
   private spawnChild(): void {
     const [cmd, ...args] = this.argv as [string, ...string[]];
-    const source: LogSource = this.name;
+    const source = this.name;
     this.state = "starting";
     const child = spawn(cmd, args, {
       cwd: this.opts.cwd,

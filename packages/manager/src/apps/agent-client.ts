@@ -8,7 +8,6 @@ import {
   StatusResponse,
   type BackupRequest,
   type LogsQuery,
-  type ProcessName,
   type RecordsQuery,
 } from "@toolchest/shared/agent-api";
 import type { z } from "zod";
@@ -64,8 +63,8 @@ export class AgentClient {
     return (await this.call("POST", "/activate", JobAccepted, { commit, ...(keep ? { keep } : {}) })).jobId;
   }
 
-  /** Restarting PocketBase waits for it to be healthy, so this allows longer. */
-  restart(process: ProcessName | "all"): Promise<StatusResponse> {
+  /** `all` or one process. A restarted backend is waited for, so this allows longer. */
+  restart(process: string): Promise<StatusResponse> {
     return this.call("POST", "/restart", StatusResponse, { process }, 120_000);
   }
 

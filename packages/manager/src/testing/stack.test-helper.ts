@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { BrowserPool } from "../browser/pool.js";
 import { SessionStore } from "../browser/sessions.js";
-import { writeFileSync } from "node:fs";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { join } from "node:path";
@@ -23,7 +23,7 @@ import type { Deps } from "../http/context.js";
 import { createApp, startServer } from "../http/server.js";
 import { CaddyAdmin, renderHostCaddyfile } from "../routing/caddy.js";
 import { createRuntime } from "../runtime/index.js";
-import { TemplateRegistry } from "../templates/registry.js";
+import { DEFAULT_TEMPLATES_DIR, TemplateRegistry } from "../templates/registry.js";
 
 export async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -59,7 +59,7 @@ export async function waitFor(what: string, fn: () => Promise<boolean> | boolean
 export type TestDeps = Deps & { locks: AppLocks; runtime: ReturnType<typeof createRuntime>; caddy: CaddyAdmin };
 
 /** The manager's object graph over an in-memory DB. Nothing touches Podman or Caddy until used. */
-export function makeDeps(env: Record<string, string> = {}): TestDeps {
+export function makeDeps(env: Record<string, string> = {}, templates = new TemplateRegistry()): TestDeps {
   const config = loadConfig({
     env: { TC_PORT_RANGE: testPortRange(), ...process.env, ...env },
     home: "/home/test",
@@ -70,7 +70,6 @@ export function makeDeps(env: Record<string, string> = {}): TestDeps {
   const runtime = createRuntime(config);
   const caddy = new CaddyAdmin(config);
   const repos = new RepoStore(config.dataDir);
-  const templates = new TemplateRegistry();
   const apps = new AppService({ config, db, secretKey, runtime, templates, caddy, repos });
   const oauth = new OAuthProvider({ db, secretKey, resourceUrl: mcpResourceUrl(config), consentPath: "/oauth/consent" });
   const pushes = new PushHandler({ db, dataDir: config.dataDir, repos, apps });
@@ -124,15 +123,28 @@ export async function startManager(deps: Deps): Promise<{ url: string; server: S
   return { url: `http://${deps.config.listen}`, server };
 }
 
+/** The real templates plus `plain`, whose apps have no backend. Its image cannot be built. */
+export function templatesWithPlain(dir: string): TemplateRegistry {
+  cpSync(DEFAULT_TEMPLATES_DIR, dir, { recursive: true });
+  const plain = join(dir, "plain");
+  cpSync(join(dir, "web-pocketbase"), plain, { recursive: true });
+  const file = join(plain, "template.json");
+  const manifest = JSON.parse(readFileSync(file, "utf8")) as { mounts: Record<string, string> };
+  delete manifest.mounts.pb_data;
+  const over = { id: "plain", stack: "Nothing but a frontend.", backend: "none", processes: ["vite", "caddy"], image: "localhost/toolchest-test/plain:1" };
+  writeFileSync(file, JSON.stringify({ ...manifest, ...over }));
+  return new TemplateRegistry(dir);
+}
+
 /** Insert an app row without a container (for tests that only need the record). */
-export function insertAppRow(deps: Deps, name: string, status: "running" | "stopped" = "stopped"): void {
+export function insertAppRow(deps: Deps, name: string, status: "running" | "stopped" = "stopped", template = "web-pocketbase"): void {
   const base = 50000 + Math.floor(Math.random() * 10000) * 3;
   deps.db
     .insert(appsTable)
     .values({
       name,
       status,
-      template: "web-pocketbase",
+      template,
       templateVersion: "1.0.0",
       previewPort: base,
       livePort: base + 1,

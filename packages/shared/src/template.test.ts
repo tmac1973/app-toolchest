@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { TemplateManifest } from "./template.js";
+
+const valid = {
+  id: "web",
+  version: "1.0.0",
+  title: "Web",
+  description: "",
+  stack: "Vite.",
+  backend: "pocketbase",
+  processes: ["pocketbase", "vite", "caddy"],
+  image: "localhost/x:1.0.0",
+  ports: { preview: 5173, live: 8080, agent: 7070 },
+  mounts: { src: "/app/src", live: "/app/live", build: "/app/build", pb_data: "/app/pb_data" },
+  resources: { memoryMb: 512, cpus: 1 },
+};
+const plainMounts = { ...valid.mounts, pb_data: undefined };
+const plain = { ...valid, backend: "none", processes: ["vite", "caddy"], mounts: plainMounts };
+
+const problems = (over: object, from: object = valid) => {
+  const parsed = TemplateManifest.safeParse({ ...from, ...over });
+  return parsed.success ? [] : parsed.error.issues.map((i) => i.path.join("."));
+};
+
+describe("TemplateManifest", () => {
+  it("accepts a template with and without data", () => {
+    expect(problems({})).toEqual([]);
+    expect(problems({}, plain)).toEqual([]);
+  });
+
+  it.each([
+    ["an unknown backend", { backend: "mysql" }, "backend"],
+    ["no stack", { stack: "" }, "stack"],
+    ["a process that is not a plain name", { processes: ["vite", "caddy", "../x"] }, "processes.2"],
+    ["a reserved process name", { processes: ["vite", "caddy", "job"] }, "processes.2"],
+    ["the same process twice", { processes: ["vite", "vite", "caddy"] }, "processes"],
+    ["no vite", { processes: ["pocketbase", "caddy"] }, "processes"],
+    ["an unknown mount", { mounts: { ...valid.mounts, etc: "/etc" } }, "mounts"],
+    ["a missing required mount", { mounts: { ...valid.mounts, build: undefined } }, "mounts.build"],
+    ["a PocketBase template without its data", { mounts: plainMounts }, "mounts"],
+    ["PocketBase data on another backend", { backend: "none" }, "mounts"],
+  ])("rejects %s", (_name, over, path) => {
+    expect(problems(over)).toContain(path);
+  });
+});

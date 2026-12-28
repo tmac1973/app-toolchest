@@ -84,13 +84,14 @@ export class ReleaseService {
   }
 
   /**
-   * Back up PocketBase, build `ref` in a separate directory, then switch live
+   * Back up the app's data if it has any, build `ref` in a separate directory, then switch live
    * to it. If anything fails before the switch, live stays as it was. Once a
    * promotion is recorded this does not throw: the outcome is what the agent
    * really serves, even if a cancel or timeout came just too late.
    */
   async promote(app: string, actor: string, ref: string = MAIN, job: JobContext = NO_JOB): Promise<PromoteResult> {
     const sha = await this.resolve(app, ref);
+    const hasData = this.d.apps.get(app)?.backend !== "none";
     const promotionId = this.d.db
       .insert(promotions)
       .values({ appName: app, commit: sha, status: "building" })
@@ -98,7 +99,7 @@ export class ReleaseService {
       .get().id;
     const agent = this.agentFor(app);
     const buildDir = this.buildDir(app, sha);
-    let step: PromoteStep = "backup";
+    let step: PromoteStep = hasData ? "backup" : "build";
     /** The agent job that may still switch live, and whether it can be cancelled. */
     let pending: { id: string; cancellable: boolean } | null = null;
     /** From here on, only looking at what is served can tell whether live switched. */
@@ -118,14 +119,16 @@ export class ReleaseService {
 
     try {
       // 1. Backup first: a promote may run migrations on real data.
-      enter("backup");
-      const backupName = backupNameOf(check(await agent.waitJob(await agent.backup("promote"))));
-      const backupId = this.d.db
-        .insert(backups)
-        .values({ appName: app, fileName: backupName, reason: "promote" })
-        .returning({ id: backups.id })
-        .get().id;
-      this.d.db.update(promotions).set({ backupId }).where(eq(promotions.id, promotionId)).run();
+      if (hasData) {
+        enter("backup");
+        const backupName = backupNameOf(check(await agent.waitJob(await agent.backup("promote"))));
+        const backupId = this.d.db
+          .insert(backups)
+          .values({ appName: app, fileName: backupName, reason: "promote" })
+          .returning({ id: backups.id })
+          .get().id;
+        this.d.db.update(promotions).set({ backupId }).where(eq(promotions.id, promotionId)).run();
+      }
 
       // 2. Check the commit out into build/<sha> (bind-mounted at /app/build) and build it there.
       enter("build");

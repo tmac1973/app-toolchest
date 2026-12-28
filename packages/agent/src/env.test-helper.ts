@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Agent } from "./agent.js";
+import { loadPocketBaseConfig, PocketBaseDriver, type PocketBaseConfig } from "./backends/pocketbase.js";
 import { loadAgentConfig, type AgentConfig } from "./config.js";
 import { LogStore } from "./logs.js";
-import { PocketBaseClient } from "./pocketbase.js";
 
 export const FIXTURES = fileURLToPath(new URL("../test/fixtures/", import.meta.url));
 export const fixture = (name: string): string => join(FIXTURES, name);
@@ -26,6 +26,7 @@ export async function freePort(): Promise<number> {
 export interface TestEnv {
   root: string;
   config: AgentConfig;
+  pb: PocketBaseConfig;
   logs: LogStore;
   agent: Agent;
   npmLog: string;
@@ -43,7 +44,7 @@ export async function makeEnv(opts: { withSource?: boolean } = {}): Promise<Test
 
   const npmLog = join(root, "npm.log");
   process.env.FAKE_NPM_LOG = npmLog;
-  const config = loadAgentConfig({
+  const vars = {
     TC_AGENT_TOKEN: TOKEN,
     TC_AGENT_PORT: "0",
     TC_SRC_DIR: dirs.src,
@@ -61,15 +62,17 @@ export async function makeEnv(opts: { withSource?: boolean } = {}): Promise<Test
     TC_KILL_TIMEOUT_MS: "500",
     TC_PB_READY_TIMEOUT_MS: "5000",
     TC_AGENT_ECHO: "0",
-  });
+  };
+  const config = loadAgentConfig(vars);
   const logs = new LogStore();
-  const pb = new PocketBaseClient(`http://${config.pbHttp}`, config.pbSuperuserEmail, config.pbSuperuserPassword);
-  const agent = new Agent(config, logs, pb);
+  const pb = loadPocketBaseConfig(vars);
+  const agent = new Agent(config, logs, new PocketBaseDriver(config, pb, logs));
 
   const { readFileSync, existsSync } = await import("node:fs");
   return {
     root,
     config,
+    pb,
     logs,
     agent,
     npmLog,

@@ -1,4 +1,5 @@
 import type { RecordsQuery } from "@toolchest/shared/agent-api";
+import { BackendError } from "./types.js";
 
 export interface BackupInfo {
   key: string;
@@ -6,7 +7,7 @@ export interface BackupInfo {
   modified: string;
 }
 
-/** What the jobs and server need from PocketBase. Tests substitute a fake. */
+/** What the driver needs from PocketBase's REST API. */
 export interface PocketBaseApi {
   /** True if /api/health answers 200. */
   healthy(): Promise<boolean>;
@@ -17,7 +18,7 @@ export interface PocketBaseApi {
   restoreBackup(name: string): Promise<void>;
 }
 
-export class PocketBaseError extends Error {
+export class PocketBaseError extends BackendError {
   constructor(
     readonly status: number,
     message: string,

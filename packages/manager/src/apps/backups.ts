@@ -22,7 +22,7 @@ export interface BackupServiceDeps {
   agentFor?: (app: string) => BackupAgent;
 }
 
-/** PocketBase data backups. Create and restore run as jobs (`jobs/operations.ts`), one at a time per app. Restore is owner-only (UI), because it replaces current data. */
+/** Backups of an app's data. Create and restore run as jobs (`jobs/operations.ts`), one at a time per app. Restore is owner-only (UI), because it replaces current data. */
 export class BackupService {
   private readonly agentFor: (app: string) => BackupAgent;
 
@@ -31,7 +31,7 @@ export class BackupService {
   }
 
   async create(app: string, actor: string): Promise<BackupView> {
-    this.requireRunning(app);
+    this.requireData(app);
     const agent = this.agentFor(app);
     const job = await agent.waitJob(await agent.backup("manual"));
     if (job.status !== "succeeded") throw new AppError(500, `Backup failed: ${job.error ?? "unknown error"}`);
@@ -58,7 +58,9 @@ export class BackupService {
       .all();
     const recorded = new Map(rows.map((r) => [r.fileName, r]));
 
-    if (this.d.apps.get(app)?.status !== "running") {
+    const view = this.d.apps.get(app);
+    if (view?.backend === "none") return { live: true, backups: [] };
+    if (view?.status !== "running") {
       return {
         live: false,
         backups: rows.map((r) => ({ name: r.fileName, size: null, createdAt: r.createdAt, reason: r.reason })),
@@ -70,7 +72,7 @@ export class BackupService {
       return {
         name: b.key,
         size: b.size,
-        createdAt: r?.createdAt ?? parsePbDate(b.modified),
+        createdAt: r?.createdAt ?? parseDate(b.modified),
         reason: r?.reason ?? null,
       };
     });
@@ -78,7 +80,7 @@ export class BackupService {
     return { live: true, backups: views };
   }
 
-  /** Replace the app's PocketBase data with a backup, then wait until the app is healthy. */
+  /** Replace the app's data with a backup, then wait until the app is healthy. */
   async restore(app: string, name: string, actor: string): Promise<void> {
     this.requireRunning(app);
     const agent = this.agentFor(app);
@@ -90,6 +92,12 @@ export class BackupService {
     audit(this.d.db, actor, "app.restore", app, { name });
   }
 
+  /** Refuse a backup that cannot be made now. */
+  requireData(app: string): void {
+    if (this.d.apps.get(app)?.backend === "none") throw new AppError(409, "This app has no data to back up.");
+    this.requireRunning(app);
+  }
+
   requireRunning(app: string): void {
     const view = this.d.apps.get(app);
     if (!view) throw new AppError(404, `No app named "${app}".`);
@@ -97,8 +105,8 @@ export class BackupService {
   }
 }
 
-/** PocketBase reports `2026-01-01 00:00:00.000Z`. */
-function parsePbDate(s: string): Date | null {
+/** ISO 8601, or `2026-01-01 00:00:00.000Z` as PocketBase writes it. */
+function parseDate(s: string): Date | null {
   const d = new Date(s.replace(" ", "T"));
   return Number.isNaN(d.getTime()) ? null : d;
 }

@@ -1,5 +1,5 @@
 import { mkdirSync, rmSync } from "node:fs";
-import { isValidAppName, type agentApi } from "@toolchest/shared";
+import { isValidAppName, type agentApi, type Backend, type MountName } from "@toolchest/shared";
 import { eq } from "drizzle-orm";
 import { audit } from "../audit.js";
 import type { Config } from "../config.js";
@@ -41,6 +41,8 @@ export interface AppView {
   templateVersion: string;
   /** The newer version of its template, if there is one. */
   updateTo: string | null;
+  /** What stores its data, or null if its template is gone. */
+  backend: Backend | null;
   urls: { preview: string; live: string };
   ports: { preview: number; live: number; agent: number };
   previewCommit: string | null;
@@ -133,7 +135,11 @@ export class AppService {
   private async insertRow(name: string, template: Template): Promise<void> {
     const ports = await allocatePorts(this.d.db, this.d.config.portRange);
     const agentToken = randomToken(32);
-    const pbPassword = randomToken(18);
+    // The columns are required, so apps on another backend get empty strings.
+    const superuser =
+      template.backend === "pocketbase"
+        ? { email: `admin@${name}.toolchest.local`, passwordEnc: seal(this.d.secretKey, randomToken(18)) }
+        : { email: "", passwordEnc: "" };
     try {
       this.d.db
         .insert(apps)
@@ -147,8 +153,8 @@ export class AppService {
           agentPort: ports.agent,
           agentTokenHash: sha256(agentToken),
           agentTokenEnc: seal(this.d.secretKey, agentToken),
-          pbSuperuserEmail: `admin@${name}.toolchest.local`,
-          pbSuperuserPasswordEnc: seal(this.d.secretKey, pbPassword),
+          pbSuperuserEmail: superuser.email,
+          pbSuperuserPasswordEnc: superuser.passwordEnc,
         })
         .run();
     } catch (err) {
@@ -324,10 +330,10 @@ export class AppService {
   }
 
   /**
-   * Poll until the app really serves: the agent reports every process
-   * running with no job in progress, the preview port answers HTTP, and
-   * PocketBase answers through the live port. A spawned process is not yet
-   * a listening one.
+   * Poll until the app really serves: the agent is ready with no job in
+   * progress, the preview port answers HTTP, and so does the health route on
+   * the live port. A spawned process is not yet a listening one. Agents that
+   * do not report `ready` all come from PocketBase images without that route.
    */
   async waitHealthy(
     name: string,
@@ -345,10 +351,10 @@ export class AppService {
         last = await agent.status();
         lastErr = null;
         if (
-          last.processes.every((p) => p.state === "running") &&
+          (last.ready ?? last.processes.every((p) => p.state === "running")) &&
           !last.currentJob &&
           (await serves(`http://127.0.0.1:${row.previewPort}/`, (s) => s < 500)) &&
-          (await serves(`http://127.0.0.1:${row.livePort}/api/health`, (s) => s === 200))
+          (await serves(`http://127.0.0.1:${row.livePort}${last.ready === undefined ? "/api/health" : "/_toolchest/health"}`, (s) => s === 200))
         ) {
           return last;
         }
@@ -397,7 +403,7 @@ export class AppService {
     const row = this.mustRow(name);
     const template = this.d.templates.get(row.template);
     const paths = appPaths(this.d.config.dataDir, name);
-    for (const dir of [paths.src, paths.pbData, paths.live, paths.build]) mkdirSync(dir, { recursive: true });
+    for (const mount of mountsOf(template)) mkdirSync(paths[mount], { recursive: true });
 
     job.step("repository");
     // No app row existed before reserve(), so any repo here is a leftover from a crash.
@@ -440,16 +446,15 @@ export class AppService {
       image: template.image,
       env: {
         TC_AGENT_TOKEN: open(this.d.secretKey, row.agentTokenEnc),
-        TC_PB_SUPERUSER_EMAIL: row.pbSuperuserEmail,
-        TC_PB_SUPERUSER_PASSWORD: open(this.d.secretKey, row.pbSuperuserPasswordEnc),
+        ...(template.backend === "pocketbase"
+          ? {
+              TC_PB_SUPERUSER_EMAIL: row.pbSuperuserEmail,
+              TC_PB_SUPERUSER_PASSWORD: open(this.d.secretKey, row.pbSuperuserPasswordEnc),
+            }
+          : {}),
         TC_PUBLIC_PORT: String(this.d.config.caddyPort),
       },
-      binds: [
-        { hostPath: paths.src, containerPath: template.mounts.src },
-        { hostPath: paths.pbData, containerPath: template.mounts.pb_data },
-        { hostPath: paths.live, containerPath: template.mounts.live },
-        { hostPath: paths.build, containerPath: template.mounts.build },
-      ],
+      binds: mountsOf(template).map((m) => ({ hostPath: paths[m], containerPath: template.mounts[m]! })),
       ports: [
         { hostIp: "127.0.0.1", hostPort: row.previewPort, containerPort: template.ports.preview },
         { hostIp: "127.0.0.1", hostPort: row.livePort, containerPort: template.ports.live },
@@ -461,8 +466,13 @@ export class AppService {
     });
   }
 
+  /** The current version of the app's template. */
+  private templateOf(r: AppRow): Template | undefined {
+    return this.d.templates.list().find((t) => t.id === r.template);
+  }
+
   private updateFor(r: AppRow): string | null {
-    const newest = this.d.templates.list().find((t) => t.id === r.template)?.version;
+    const newest = this.templateOf(r)?.version;
     return newest && compareVersions(newest, r.templateVersion) > 0 ? newest : null;
   }
 
@@ -484,6 +494,7 @@ export class AppService {
       template: r.template,
       templateVersion: r.templateVersion,
       updateTo: this.updateFor(r),
+      backend: this.templateOf(r)?.backend ?? null,
       urls: this.urls(r.name),
       ports: { preview: r.previewPort, live: r.livePort, agent: r.agentPort },
       previewCommit: r.previewCommit,
@@ -491,6 +502,10 @@ export class AppService {
       createdAt: r.createdAt,
     };
   }
+}
+
+function mountsOf(template: Template): MountName[] {
+  return (Object.keys(template.mounts) as MountName[]).filter((m) => template.mounts[m] !== undefined);
 }
 
 /** True if `url` answers with a status `ok` accepts within 3 s. */
