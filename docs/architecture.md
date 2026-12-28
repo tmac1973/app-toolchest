@@ -34,7 +34,7 @@ App Toolchest has four moving parts: a manager, a host Caddy, one container per 
 
 - **Web UI.** Server-rendered pages with htmx: create, start, stop and delete apps; promote and roll back; backups and restore; git tokens; MCP connections and their grants; live logs; and a web terminal as a last resort.
 - **MCP server.** Stateless Streamable HTTP at `/mcp`, guarded by OAuth 2.1 (PKCE, dynamic client registration). Each connection has grants: "create apps" and a list of apps. Tools that take an app check the grant first. Every tool call is written to the audit log.
-- **Git server.** Smart HTTP at `/git/<app>.git`, with per-app tokens. A push to `main` triggers a sync of the preview.
+- **Git server.** Smart HTTP at `/git/<app>.git`, with per-app tokens. A push to `main` triggers a sync of the preview. A repository starts with the template's starter code, or [empty](./import-a-project) for an existing project.
 - **Jobs.** Create, promote, rollback, backup, restore, process restarts and `app_exec` run as jobs with a row in SQLite, so a client can start one and poll it from later requests. Promote, rollback, backup and restore take turns per app, and at most five may wait. After a restart, unfinished jobs are marked failed, an interrupted promote is recorded as whatever the app really serves, and a half-created app is removed.
 - **Releases.** Promote backs up the app's data if it has any, builds the commit (`npm run build`) in a separate directory, and only switches live if the build passes and the live backend starts with the new code. The newest five builds are kept for rollback.
 - **Headless browser.** Playwright Chromium for `preview_screenshot` and `preview_console`. Pages may only navigate within the app's own preview and live hosts.

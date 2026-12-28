@@ -13,7 +13,7 @@ This app is hosted by **App Toolchest**. You write code in your local clone and 
 
 1. Edit files locally. Commit.
 2. `git push toolchest main`. The push updates the **preview** in a few seconds.
-3. Call `app_sync_status` until `state` is `synced`. If it is `failed`, its `lastJob.logTail` shows the `npm ci` error.
+3. Call `app_sync_status` until `state` is `synced`. If it is `failed`, its `lastJob` says why: a missing file or script, the `npm ci` error, or a preview that does not answer.
 4. Look at the result: `preview_console` (errors only, cheap) after each push, `preview_screenshot` when you need to see it.
 5. Read `app_logs` when something fails (`source`: `vite`, `caddy`, `job`).
 6. Repeat until it works. Then call `app_promote` to publish to the **live** URL, and `job_status` until it has finished.
@@ -50,7 +50,7 @@ This is plain Vite, so add what the app needs:
 - React: `npm i react react-dom` and `npm i -D @vitejs/plugin-react @types/react @types/react-dom`, then add the plugin to `vite.config.ts`.
 - A 2D game: `npm i phaser`, or use the Canvas API directly with no dependency.
 
-Keep `vite.config.ts`'s `server` block: the preview depends on it.
+Keep `vite.config.ts`'s `server` block: without it nobody can reach the preview, and the push fails with `the preview does not answer`.
 
 ## Checking your work
 

@@ -1,15 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ResourceTemplate, type McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { appPaths } from "../apps/paths.js";
-import { ToolError, requireApp, type McpContext } from "./context.js";
+import { requireApp, ToolError, type McpContext } from "./context.js";
 
 /**
  * AGENTS.md guides as MCP resources: one per template (the starter's copy),
- * and one per granted app (the app's current copy, so app edits show).
+ * and one per granted app (the app's current copy, so app edits show; the
+ * starter's while the app has none).
  */
 export function registerResources(server: McpServer, ctx: McpContext): void {
-  const { templates, apps, config } = ctx.deps;
+  const { templates, apps, repos } = ctx.deps;
 
   for (const t of templates.list()) {
     const uri = `toolchest://templates/${t.id}/AGENTS.md`;
@@ -36,16 +36,14 @@ export function registerResources(server: McpServer, ctx: McpContext): void {
       }),
     }),
     { title: "An app's AGENTS.md", description: "The app's own working guide, as of the commit on preview.", mimeType: "text/markdown" },
-    (uri, vars) => {
+    async (uri, vars) => {
       const app = String(vars.app);
       requireApp(ctx, app);
-      let body: string;
-      try {
-        body = readFileSync(join(appPaths(config.dataDir, app).src, "AGENTS.md"), "utf8");
-      } catch {
-        throw new ToolError(`App "${app}" has no AGENTS.md on preview.`);
-      }
-      return { contents: [{ uri: uri.href, mimeType: "text/markdown", text: body }] };
+      const view = apps.get(app);
+      if (!view) throw new ToolError(`App "${app}" no longer exists.`);
+      const own = view.previewCommit ? await repos.readFile(app, view.previewCommit, "AGENTS.md") : null;
+      const text = own ?? readFileSync(join(templates.get(view.template).starterDir, "AGENTS.md"), "utf8");
+      return { contents: [{ uri: uri.href, mimeType: "text/markdown", text }] };
     },
   );
 }

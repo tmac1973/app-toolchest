@@ -138,7 +138,7 @@ describe("Agent jobs", { timeout: 20_000 }, () => {
   });
 
   it("is ready when every wanted process runs and the backend answers", async () => {
-    env = await makeEnv({ withSource: false });
+    env = await makeEnv({ withSource: false, backoffMs: 1000 }); // Long enough to see the crash.
     const vite = async () => (await env.agent.status()).processes.find((p) => p.name === "vite");
     expect((await env.agent.status()).ready).toBe(false);
     await env.agent.boot();

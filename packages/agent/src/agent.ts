@@ -1,7 +1,10 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { cp, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { agentFeatures, type ActivateMode, type Job, type StatusResponse } from "@toolchest/shared/agent-api";
+import type { TemplateManifest } from "@toolchest/shared/template";
 import { servedCommit } from "./backends/live-swap.js";
+import { answersOutside, contractProblems, viteServerHint } from "./contract.js";
 import type { BackendDriver } from "./backends/types.js";
 import type { AgentConfig } from "./config.js";
 import { hashFile, readText, writeAtomic } from "./files.js";
@@ -11,6 +14,7 @@ import { HttpError } from "./http-error.js";
 import { ManagedProcess, processOptions } from "./supervisor.js";
 
 const LOCK_HASH_FILE = ".tc-lock-hash";
+const VITE_LOG_LINES = 20;
 
 /**
  * The agent: owns Vite, Caddy, the job queue and the on-disk layout of `/app`
@@ -20,6 +24,8 @@ export class Agent {
   readonly jobs: JobQueue;
   readonly procs: Record<"vite" | "caddy", ManagedProcess>;
   private syncCommit: string | null = null;
+  /** Whether the last sync reached Vite from outside. If not, the next one starts it afresh. */
+  private viteAnswered = false;
   /** Set at the end of boot; until then an idle agent is not a ready one. */
   private booted = false;
 
@@ -27,6 +33,7 @@ export class Agent {
     readonly config: AgentConfig,
     readonly logs: LogStore,
     readonly backend: BackendDriver,
+    private readonly template: Pick<TemplateManifest, "contract" | "ports">,
   ) {
     this.jobs = new JobQueue(logs);
     const opts = processOptions(config, logs);
@@ -50,7 +57,7 @@ export class Agent {
     if ((await readText(join(c.srcDir, "package.json"))) !== null) {
       this.enqueueSync(null);
     } else {
-      this.logs.append("agent", "stdout", "no package.json in src yet; vite waits for the first sync");
+      this.logs.append("agent", "stdout", "no package.json in src yet; waiting for the first push");
     }
     this.booted = true;
   }
@@ -74,12 +81,18 @@ export class Agent {
     };
   }
 
+  /** Vite stays stopped while the code does not fit the template: `npm run dev` could not work. */
   async restart(which: string): Promise<void> {
     const backend = this.backend.processes().map((p) => p.name);
     const names = which === "all" ? [...backend, "caddy", "vite"] : [which];
     for (const name of names) {
       if (backend.includes(name)) await this.backend.restart(name);
-      else if (name === "vite" || name === "caddy") await this.procs[name].restart();
+      else if (name === "caddy") await this.procs.caddy.restart();
+      else if (name === "vite") {
+        const problems = await contractProblems(this.config.srcDir, this.template.contract);
+        if (problems.length === 0) await this.procs.vite.restart();
+        else if (which === "vite") throw new HttpError(409, `vite cannot run yet: ${problems.join("; ")}`);
+      }
       else throw new HttpError(400, `process: no process "${name}"; there are ${[...backend, "vite", "caddy"].join(", ")}`);
     }
   }
@@ -114,31 +127,59 @@ export class Agent {
   }
 
   /**
-   * After a checkout into src: install deps if the lockfile changed, update
-   * the backend if its code changed, and make sure Vite is running.
+   * After a checkout into src: check that the code fits the template, install
+   * deps if the lockfile changed, update the backend if its code changed, and
+   * make sure Vite runs and can be reached.
    */
   private async sync(ctx: JobContext, commit: string | null): Promise<Record<string, unknown>> {
     const src = this.config.srcDir;
-    if ((await readText(join(src, "package.json"))) === null) {
-      ctx.log("no package.json; nothing to install");
-      this.syncCommit = commit;
-      return { installed: false };
+    const problems = await contractProblems(src, this.template.contract);
+    if (problems.length > 0) {
+      for (const p of problems) ctx.log(p, "stderr");
+      throw new JobFailed(`the repository does not fit this app's template: ${problems.join("; ")}. The tool template_guide explains what it needs.`);
     }
 
     const installed = await this.installIfNeeded(ctx, src);
 
     const backend = await this.backend.afterSync(ctx);
 
-    if (installed && this.procs.vite.isRunning) {
-      ctx.log("dependencies changed; restarting vite");
+    if (this.procs.vite.isRunning && (installed || !this.viteAnswered)) {
+      ctx.log(installed ? "dependencies changed; restarting vite" : "restarting vite");
       await this.procs.vite.restart();
     } else if (!this.procs.vite.isRunning) {
       ctx.log("starting vite");
       this.procs.vite.start();
     }
+    await this.waitForVite(ctx);
 
     this.syncCommit = commit;
     return { installed, ...backend };
+  }
+
+  private async waitForVite(ctx: JobContext): Promise<void> {
+    const { preview } = this.template.ports;
+    const { viteTimeoutMs } = this.config;
+    const { vite } = this.procs;
+    const { restarts } = vite.status();
+    const since = Date.now() - 1;
+    const deadline = since + viteTimeoutMs;
+    this.viteAnswered = false;
+    let error = `the preview does not answer on port ${preview} after ${viteTimeoutMs / 1000} s. ${viteServerHint(preview)}`;
+    while (Date.now() < deadline) {
+      ctx.checkpoint();
+      if (await answersOutside(preview)) {
+        this.viteAnswered = true;
+        return;
+      }
+      const now = vite.status();
+      if (now.state === "crashed" || now.restarts !== restarts) {
+        error = `npm run dev exited instead of serving the preview. If its output does not say why: ${viteServerHint(preview)}`;
+        break;
+      }
+      await sleep(200);
+    }
+    for (const l of this.logs.query({ source: "vite", since, tail: VITE_LOG_LINES })) ctx.log(`vite: ${l.text}`, l.stream);
+    throw new JobFailed(error);
   }
 
   /** `npm ci` when node_modules is missing or the lockfile hash changed. Returns true if it ran. */

@@ -11,6 +11,8 @@ export interface AgentConfig {
   npmBin: string;
   caddyBin: string;
   caddyConfig: string;
+  /** How long Vite may take to answer on the preview port after a sync. */
+  viteTimeoutMs: number;
   /** Supervisor timings (tests shorten them). */
   backoffBaseMs: number;
   backoffMaxMs: number;
@@ -40,6 +42,7 @@ export function loadAgentConfig(env: NodeJS.ProcessEnv = process.env): AgentConf
     npmBin: env.TC_NPM_BIN ?? "npm",
     caddyBin: env.TC_CADDY_BIN ?? "caddy",
     caddyConfig: env.TC_CADDY_CONFIG ?? "/etc/caddy/Caddyfile",
+    viteTimeoutMs: num(env, "TC_VITE_READY_TIMEOUT_MS", 30_000),
     backoffBaseMs: num(env, "TC_BACKOFF_BASE_MS", 1000),
     backoffMaxMs: num(env, "TC_BACKOFF_MAX_MS", 30_000),
     killTimeoutMs: num(env, "TC_KILL_TIMEOUT_MS", 10_000),

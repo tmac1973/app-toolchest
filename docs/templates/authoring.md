@@ -8,6 +8,7 @@ templates/<id>/
   image/
     Containerfile    how to build the image
     Caddyfile        how the live site is served
+  ADAPT.md           a checklist for bringing an existing project
   starter/           the first commit of every new app
     AGENTS.md        the manual for coding agents
     package.json, package-lock.json, vite.config.ts, …
@@ -18,15 +19,16 @@ templates/<id>/
 ```json
 {
   "id": "web-pocketbase",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "title": "Web app with PocketBase",
   "description": "Vite + TypeScript frontend with a PocketBase backend, served by Caddy.",
   "stack": "Vite + TypeScript frontend, and PocketBase for accounts, database, files and realtime.",
   "backend": "pocketbase",
   "processes": ["pocketbase-preview", "pocketbase-live", "vite", "caddy"],
-  "image": "localhost/toolchest/web-pocketbase:2.1.0",
+  "image": "localhost/toolchest/web-pocketbase:2.2.0",
   "ports": { "preview": 5173, "live": 8080, "agent": 7070 },
   "mounts": { "src": "/app/src", "pb_data": "/app/pb_data", "pb_data_preview": "/app/pb_data_preview", "live": "/app/live", "build": "/app/build" },
+  "contract": { "files": ["package.json", "package-lock.json"], "scripts": ["dev", "build"] },
   "resources": { "memoryMb": 1024, "cpus": 1 }
 }
 ```
@@ -42,6 +44,7 @@ templates/<id>/
 | `image` | The local image name. End it with the version. |
 | `ports` | The ports inside the container. |
 | `mounts` | Where the app's directories appear in the container. `src`, `live` and `build` are required. `pb_data` (live) and `pb_data_preview` belong to the `pocketbase` backend, and `data` (live) and `data_preview` to `sqlite`; other backends can't have them. |
+| `contract` | What a repository must have to run on the template: `files`, and `scripts` in `package.json`. The agent checks this at every push, before it installs anything. `package.json` and the scripts `dev` and `build` are always part of it. |
 | `resources` | Memory and CPU limits for each app. |
 
 The manager checks every manifest when it starts, and refuses to start if one is invalid.
@@ -88,10 +91,14 @@ handle /_toolchest/health {
 The starter must work with these commands, because the agent runs them:
 
 - `npm ci` whenever `package-lock.json` changes, so commit a lockfile that matches.
-- `npm run dev` for the preview. It has to listen on the preview port, on all interfaces.
+- `npm run dev` for the preview. It has to listen on the preview port, on all interfaces, or the push fails.
 - `npm run build` for a promote. It writes the site to `dist/`, and must fail on type errors.
 
 `AGENTS.md` is what coding agents go by after cloning. Explain the stack, the push loop, how to store data, and which App Toolchest tools help. MCP clients can also read it as the resource `toolchest://templates/<id>/AGENTS.md`.
+
+## The guide for existing projects
+
+People can push [a project they already have](../import-a-project) to an app without starter code. `ADAPT.md` tells the coding agent what to change first. Write it as a checklist: whether the project fits at all, the files and scripts in `contract`, the Vite `server` block, where data goes, and what has to stay out of the repository. The tool `template_guide` returns it followed by the starter's `AGENTS.md`, so don't repeat what is already there.
 
 ## Trying it out
 

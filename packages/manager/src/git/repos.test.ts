@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -55,6 +55,42 @@ describe("RepoStore", () => {
       "true",
     ]);
     await expect(repos.init("demo", starter, "again")).rejects.toThrow(/already exists/);
+  });
+
+  it("initEmpty takes any history first, and refuses a force push after that", { timeout: 20_000 }, async () => {
+    await repos.initEmpty("demo");
+    expect(await repos.isEmpty("demo")).toBe(true);
+    expect(await repos.isEmpty("missing")).toBe(false);
+    expect(await repos.log("demo")).toEqual([]);
+
+    const work = join(root, "project");
+    gitIn(root, "init", "--quiet", "--initial-branch", "trunk", work);
+    for (const n of ["one", "two", "three"]) gitIn(work, "commit", "--quiet", "--allow-empty", "-m", n);
+    const push = (...args: string[]) => gitIn(work, "push", "--quiet", repos.path("demo"), ...args);
+    push("HEAD:other");
+    expect(await repos.isEmpty("demo")).toBe(true);
+    push("HEAD:main");
+    expect(await repos.isEmpty("demo")).toBe(false);
+    expect((await repos.log("demo")).map((c) => c.subject)).toEqual(["three", "two", "one"]);
+
+    gitIn(work, "commit", "--quiet", "--amend", "--allow-empty", "-m", "rewritten");
+    expect(() => push("--force", "HEAD:main")).toThrow(/non-fast-forward/);
+  });
+
+  it("readFile follows links inside the commit only", { timeout: 20_000 }, async () => {
+    await repos.init("demo", starter, "start");
+    writeFileSync(join(root, "secret"), "host file");
+    const sha = pushChange("demo", (w) => {
+      writeFileSync(join(w, "CLAUDE.md"), "# Guide\n\nText");
+      symlinkSync("CLAUDE.md", join(w, "inside.md"));
+      symlinkSync(join(root, "secret"), join(w, "absolute.md"));
+      symlinkSync("../secret", join(w, "parent.md"));
+      symlinkSync("gone.md", join(w, "dangling.md"));
+    });
+    const read = (path: string) => repos.readFile("demo", sha, path);
+    expect(await read("CLAUDE.md")).toBe("# Guide\n\nText");
+    expect(await read("inside.md")).toBe("# Guide\n\nText");
+    for (const path of ["absolute.md", "parent.md", "dangling.md", "none.md", "src"]) expect(await read(path), path).toBeNull();
   });
 
   it("ignores the host user's git config", async () => {

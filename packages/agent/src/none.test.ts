@@ -13,7 +13,7 @@ describe("backend none", { timeout: 30_000 }, () => {
 
   beforeEach(async () => {
     env = await makeEnv();
-    agent = new Agent(env.config, env.logs, new NoBackend(env.config));
+    agent = new Agent(env.config, env.logs, new NoBackend(env.config), env.template);
     for (const sha of [SHA_A, SHA_B, SHA_C]) {
       mkdirSync(join(env.config.liveDir, "releases", sha), { recursive: true });
       writeFileSync(join(env.config.liveDir, "releases", sha, "index.html"), sha);

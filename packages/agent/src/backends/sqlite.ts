@@ -152,18 +152,19 @@ export class SqliteDriver implements BackendDriver {
     return { serverRestarted: true };
   }
 
+  /** Preview counts only once a sync has started it: an app without code has none. */
   async ready(): Promise<boolean> {
     const live = (await servedCommit(this.config.liveDir)) !== null;
-    return (await Promise.all([this.preview.healthy(), !live || this.live.healthy()])).every(Boolean);
+    return (await Promise.all([!this.preview.proc.status().wanted || this.preview.healthy(), !live || this.live.healthy()])).every(Boolean);
   }
 
-  /** Restarting live does nothing before the first promote. */
+  /** Does nothing for live before the first promote, and for preview before there is code. */
   async restart(process: string): Promise<void> {
     const server = process === this.live.name ? this.live : this.preview;
     if (server.busy) throw new HttpError(409, `${process} cannot be restarted during a ${server.busy}`);
     await server.proc.stop();
     if (server === this.live) await this.startLive(await servedCommit(this.config.liveDir), null);
-    else await this.startPreview(null);
+    else if (existsSync(join(this.config.srcDir, ENTRY))) await this.startPreview(null);
   }
 
   // ---- releases ----

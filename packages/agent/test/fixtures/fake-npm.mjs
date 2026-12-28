@@ -2,6 +2,7 @@
 // Fake `npm` for agent tests: `ci`, `install`, `run dev`, `run build`.
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { basename, join } from "node:path";
 
 const args = process.argv.slice(2);
@@ -21,6 +22,12 @@ if (args[0] === "ci" || args[0] === "install") {
 
 if (args[0] === "run" && args[1] === "dev") {
   record("dev");
+  if (existsSync(join(cwd, "FAIL_DEV"))) {
+    console.error("error: fake config error");
+    process.exit(1);
+  }
+  const port = Number(process.env.FAKE_VITE_PORT);
+  if (port) createServer().listen(port, existsSync(join(cwd, "LOCAL_ONLY")) ? "127.0.0.1" : "0.0.0.0");
   console.log("VITE ready");
   process.on("SIGTERM", () => process.exit(0));
   setInterval(() => {}, 1000);

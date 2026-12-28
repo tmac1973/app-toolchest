@@ -28,25 +28,33 @@ export function startUpgrade(d: OperationDeps, who: Requester, app: string): Job
 
 export type Requester = Pick<JobRequest, "actor" | "clientId">;
 
-/** `onReserved` runs once the name is claimed and before any work, e.g. to grant access. */
+export interface CreateOptions {
+  template?: string | undefined;
+  /** Without the starter: the first push brings an existing project. */
+  empty?: boolean;
+  /** Runs once the name is claimed and before any work, e.g. to grant access. */
+  onReserved?: () => void;
+}
+
 export async function startCreate(
   d: OperationDeps,
   who: Requester,
   name: string,
-  template?: string,
-  onReserved: () => void = () => {},
+  { template, empty = false, onReserved }: CreateOptions = {},
 ): Promise<JobView> {
-  await d.apps.reserve(name, who.actor, template);
-  onReserved();
+  const { template: id } = await d.apps.reserve(name, who.actor, template);
+  onReserved?.();
   return d.jobs.start({ ...who, type: "create", app: name }, async (job) => {
-    await d.apps.provision(name, who.actor, job);
+    await d.apps.provision(name, who.actor, job, empty);
     const urls = d.apps.urls(name);
     return {
       name,
       status: "running",
       previewUrl: urls.preview,
       liveUrl: urls.live,
-      next_step: `Call app_connect with app "${name}" to get a clone command, then read AGENTS.md in the clone.`,
+      next_step: empty
+        ? `The app has no code yet. Read template_guide with template "${id}" and change the project to fit. Then call app_connect with app "${name}" for the git remote, and push.`
+        : `Call app_connect with app "${name}" to get a clone command, then read AGENTS.md in the clone.`,
     };
   });
 }

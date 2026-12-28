@@ -31,13 +31,15 @@ export class GitError extends Error {
 }
 
 /** Run git and return trimmed stdout. Throws GitError with stderr on failure. */
-export async function git(args: string[], opts: { cwd?: string; env?: Record<string, string> } = {}): Promise<string> {
+export async function git(args: string[], opts: { cwd?: string; env?: Record<string, string>; input?: string } = {}): Promise<string> {
   try {
-    const { stdout } = await run("git", args, {
+    const running = run("git", args, {
       cwd: opts.cwd,
       env: gitEnv(opts.env),
       maxBuffer: 16 * 1024 * 1024,
     });
+    if (opts.input !== undefined) running.child.stdin?.end(opts.input);
+    const { stdout } = await running;
     return stdout.trim();
   } catch (err) {
     const e = err as { stderr?: string; message: string };

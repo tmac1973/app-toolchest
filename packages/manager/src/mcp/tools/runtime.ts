@@ -105,7 +105,7 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
     {
       title: "Push and sync status",
       description:
-        "Call after every `git push toolchest main`. Shows whether the pushed commit reached the preview: the commit at the head of main, the commit checked out for the preview, the commit the container last synced, and the current and last job with exit code and log tail (npm ci and migration errors show here). `state` is synced, syncing or failed.",
+        "Call after every `git push toolchest main`. Shows whether the pushed commit reached the preview: the commit at the head of main, the commit checked out for the preview, the commit the container last synced, and the current and last job with exit code and log tail (npm ci and migration errors show here). `state` is synced, syncing, failed, or waiting_for_first_push for an app that was created empty.",
       input: { app: appArg },
       annotations: { readOnlyHint: true },
     },
@@ -115,8 +115,9 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
       const [head, status] = await Promise.all([repos.resolve(app, MAIN), agent.status()]);
       const lastSync = status.lastJob?.type === "sync" ? status.lastJob : null;
       const current = status.currentJob;
-      let state: "synced" | "syncing" | "failed";
-      if (current?.type === "sync" || (head !== null && head !== view.previewCommit)) state = "syncing";
+      let state: "synced" | "syncing" | "failed" | "waiting_for_first_push";
+      if (head === null && view.previewCommit === null) state = "waiting_for_first_push";
+      else if (current?.type === "sync" || (head !== null && head !== view.previewCommit)) state = "syncing";
       else if (view.previewCommit !== status.syncCommit) state = lastSync && lastSync.status !== "succeeded" ? "failed" : "syncing";
       else state = "synced";
       return {
@@ -133,7 +134,9 @@ export function registerRuntimeTools(server: McpServer, ctx: McpContext): void {
             ? "The last sync failed. Read lastJob.logTail, fix the cause, commit and push again. app_logs has more."
             : state === "syncing"
               ? "Still applying the push. Call again in a few seconds."
-              : "The preview runs previewCommit.",
+              : state === "synced"
+                ? "The preview runs previewCommit."
+                : `Nothing was pushed to main yet. Read template_guide with template "${view.template}", change the project to fit, and push it with: git push toolchest HEAD:main`,
       };
     },
   );

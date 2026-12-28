@@ -36,11 +36,11 @@ export class RepoStore {
   }
 
   /**
-   * Create the bare repo with one commit holding `starterDir` on `main`.
-   * Pushes may not rewrite or delete history (no force-push to main).
-   * Returns the commit sha.
+   * Create the bare repo without commits. The first push may bring any
+   * history. After that, pushes may not rewrite or delete it (no force-push
+   * to main).
    */
-  async init(app: string, starterDir: string, message: string): Promise<string> {
+  async initEmpty(app: string): Promise<void> {
     const dir = this.path(app);
     if (existsSync(dir)) throw new Error(`Repository ${dir} already exists`);
     mkdirSync(this.root, { recursive: true });
@@ -54,6 +54,12 @@ export class RepoStore {
     ] as const) {
       await git(["--git-dir", dir, "config", key, value]);
     }
+  }
+
+  /** `initEmpty`, then one commit holding `starterDir` on `main`. Returns its sha. */
+  async init(app: string, starterDir: string, message: string): Promise<string> {
+    await this.initEmpty(app);
+    const dir = this.path(app);
 
     // Build the first commit straight into the bare repo with a temp index.
     const tmp = mkdtempSync(join(tmpdir(), "tc-seed-"));
@@ -67,6 +73,21 @@ export class RepoStore {
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  }
+
+  /** True if the repo exists and nothing was pushed to `main` yet. */
+  async isEmpty(app: string): Promise<boolean> {
+    return this.exists(app) && (await this.resolve(app, MAIN)) === null;
+  }
+
+  /**
+   * A text file as of `commit`, or null. Reads from git, not from a checkout:
+   * there a symlink in the app's code could point at any file of the host.
+   * Links to other files in the commit work.
+   */
+  async readFile(app: string, commit: string, path: string): Promise<string | null> {
+    const out = await git(["--git-dir", this.path(app), "cat-file", "--batch", "--follow-symlinks"], { input: `${commit}:${path}\n` });
+    return /^[0-9a-f]+ blob \d+\n([^]*)$/.exec(out)?.[1] ?? null;
   }
 
   remove(app: string): void {

@@ -3,6 +3,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { TemplateManifest } from "@toolchest/shared/template";
 import { Agent } from "./agent.js";
 import { loadPocketBaseConfig, PocketBaseDriver, type PocketBaseConfig } from "./backends/pocketbase.js";
 import { loadAgentConfig, type AgentConfig } from "./config.js";
@@ -26,6 +27,7 @@ export async function freePort(): Promise<number> {
 export interface TestEnv {
   root: string;
   config: AgentConfig;
+  template: Pick<TemplateManifest, "contract" | "ports">;
   pb: PocketBaseConfig;
   logs: LogStore;
   agent: Agent;
@@ -36,7 +38,7 @@ export interface TestEnv {
 }
 
 /** A temp `/app` layout, fake binaries, and an Agent wired to them (not booted). */
-export async function makeEnv(opts: { withSource?: boolean } = {}): Promise<TestEnv> {
+export async function makeEnv(opts: { withSource?: boolean; backoffMs?: number } = {}): Promise<TestEnv> {
   const root = mkdtempSync(join(tmpdir(), "tc-agent-"));
   const dirs = { src: join(root, "src"), live: join(root, "live"), build: join(root, "build"), pb: join(root, "pb_data"), preview: join(root, "pb_data_preview") };
   for (const d of Object.values(dirs)) mkdirSync(d, { recursive: true });
@@ -59,21 +61,28 @@ export async function makeEnv(opts: { withSource?: boolean } = {}): Promise<Test
     TC_PB_BIN: fixture("fake-pb.mjs"),
     TC_NPM_BIN: fixture("fake-npm.mjs"),
     TC_CADDY_BIN: fixture("fake-caddy.mjs"),
-    TC_BACKOFF_BASE_MS: "50",
-    TC_BACKOFF_MAX_MS: "200",
+    TC_BACKOFF_BASE_MS: String(opts.backoffMs ?? 50),
+    TC_BACKOFF_MAX_MS: String(opts.backoffMs ?? 200),
     TC_KILL_TIMEOUT_MS: "500",
     TC_PB_READY_TIMEOUT_MS: "5000",
+    TC_VITE_READY_TIMEOUT_MS: "3000",
     TC_AGENT_ECHO: "0",
   };
   const config = loadAgentConfig(vars);
+  const template = {
+    contract: { files: ["package.json", "package-lock.json"], scripts: ["dev", "build"] },
+    ports: { preview: await freePort(), live: 8080, agent: 7070 },
+  };
+  process.env.FAKE_VITE_PORT = String(template.ports.preview);
   const logs = new LogStore();
   const pb = loadPocketBaseConfig(vars);
-  const agent = new Agent(config, logs, new PocketBaseDriver(config, pb, logs));
+  const agent = new Agent(config, logs, new PocketBaseDriver(config, pb, logs), template);
 
   const { readFileSync, existsSync } = await import("node:fs");
   return {
     root,
     config,
+    template,
     pb,
     logs,
     agent,

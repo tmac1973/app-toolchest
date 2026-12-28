@@ -33,6 +33,9 @@ const DATA_MOUNTS: Record<Backend, MountName[]> = {
   none: [],
 };
 
+/** A path inside the app's repository. */
+const repoPath = z.string().regex(/^(?!\/)(?!.*(^|\/)\.\.(\/|$)).+$/, "must be a relative path without ..");
+
 /** Every template has these; the agent runs them itself. */
 const COMMON_PROCESSES = ["vite", "caddy"];
 
@@ -50,12 +53,20 @@ export const TemplateManifest = z
     image: z.string().min(1),
     ports: z.object({ preview: port, live: port, agent: port }),
     mounts: Mounts,
+    /** What a repository must have to run here. The agent checks it at every sync. */
+    contract: z.strictObject({
+      files: z.array(repoPath),
+      /** In package.json. */
+      scripts: z.array(z.string().min(1)),
+    }),
     resources: z.object({ memoryMb: z.number().int().min(128), cpus: z.number().positive() }),
   })
   .superRefine((t, ctx) => {
     const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
     if (new Set(t.processes).size !== t.processes.length) issue("processes", "names must be unique");
     for (const p of COMMON_PROCESSES) if (!t.processes.includes(p)) issue("processes", `must include "${p}"`);
+    if (!t.contract.files.includes("package.json")) issue("contract", 'files must include "package.json"');
+    for (const s of ["dev", "build"]) if (!t.contract.scripts.includes(s)) issue("contract", `scripts must include "${s}"`);
     for (const [backend, mounts] of Object.entries(DATA_MOUNTS)) {
       for (const mount of mounts) {
         if ((t.backend === backend) !== (t.mounts[mount] !== undefined)) {

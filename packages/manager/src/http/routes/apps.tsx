@@ -120,8 +120,9 @@ appRoutes.post("/apps", async (c) => {
   const body = await c.req.parseBody();
   const name = typeof body.name === "string" ? body.name.trim() : "";
   const template = typeof body.template === "string" && body.template ? body.template : undefined;
+  const empty = body.empty === "yes";
   try {
-    await startCreate(c.var.deps, ADMIN, name, template);
+    await startCreate(c.var.deps, ADMIN, name, { template, empty });
   } catch (err) {
     return c.html(
       <AppsPage
@@ -131,6 +132,7 @@ appRoutes.post("/apps", async (c) => {
         error={(err as Error).message}
         name={name}
         template={template}
+        empty={empty}
       />,
       errorStatus(err),
     );

@@ -490,7 +490,7 @@ describe.each([
   it("mentions every tool an agent uses after cloning", async () => {
     const { tools } = await client.listTools();
     // Used before AGENTS.md exists in the clone; the server instructions cover them.
-    const beforeClone = new Set(["apps_create", "apps_list", "app_connect", "templates_list"]);
+    const beforeClone = new Set(["apps_create", "apps_list", "app_connect", "templates_list", "template_guide"]);
     const missing = tools.map((t) => t.name).filter((n) => !beforeClone.has(n) && !agentsMd.includes(`\`${n}\``));
     expect(missing).toEqual([]);
   });
