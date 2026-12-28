@@ -172,9 +172,14 @@ table.apps td {
 }
 
 .badge-creating,
+.badge-upgrading,
 .badge-deleting {
   color: var(--accent);
   border-color: var(--accent);
+}
+
+.badge-update {
+  text-decoration: none;
 }
 
 .badge-error {

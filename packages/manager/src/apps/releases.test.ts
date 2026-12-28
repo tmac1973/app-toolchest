@@ -302,7 +302,7 @@ describe("stopping a promote", () => {
   /** A job context that is cancelled as soon as the promote reaches `step`. */
   function cancelAt(step: string): JobContext {
     const abort = new AbortController();
-    return { signal: abort.signal, step: (s) => void (s === step && setTimeout(() => abort.abort(), 20)) };
+    return { signal: abort.signal, note: () => {}, step: (s) => void (s === step && setTimeout(() => abort.abort(), 20)) };
   }
   const noneBuilding = () => expect(releases.list(APP).some((p) => p.status === "building")).toBe(false);
 

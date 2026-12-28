@@ -10,11 +10,11 @@ import { previewIndexFile } from "../git/post-receive.js";
 import type { RepoStore } from "../git/repos.js";
 import type { CaddyAdmin } from "../routing/caddy.js";
 import { APP_LABEL, type ContainerRuntime, type ExecResult } from "../runtime/types.js";
-import { ensureImage, type Template, type TemplateRegistry } from "../templates/registry.js";
+import { compareVersions, ensureImage, type Template, type TemplateRegistry } from "../templates/registry.js";
 import { AgentClient } from "./agent-client.js";
 import { aborted, JobFailure, NO_JOB, type JobContext } from "../jobs/types.js";
 import { AppLocks } from "./locks.js";
-import { appPaths, containerName } from "./paths.js";
+import { appPaths, containerName, oldContainerName } from "./paths.js";
 import { allocatePorts } from "./ports.js";
 import { openTerminal, type Terminal } from "./terminal.js";
 
@@ -39,6 +39,8 @@ export interface AppView {
   statusDetail: string | null;
   template: string;
   templateVersion: string;
+  /** The newer version of its template, if there is one. */
+  updateTo: string | null;
   urls: { preview: string; live: string };
   ports: { preview: number; live: number; agent: number };
   previewCommit: string | null;
@@ -58,10 +60,20 @@ export interface AppServiceDeps {
 
 type AppRow = typeof apps.$inferSelect;
 
-/** Creates, runs and deletes apps: container, directories, routes and DB row. */
+/** Statuses that end by themselves. Nobody else may touch the app until then. */
+export function isBusy(status: AppStatus): status is "creating" | "deleting" | "upgrading" {
+  return status === "creating" || status === "deleting" || status === "upgrading";
+}
+
+/** For operations that need a running app. */
+export function notRunning(name: string, status: AppStatus): AppError {
+  return new AppError(409, `App "${name}" is ${status}; ${isBusy(status) ? "wait for it to finish" : "start it first"}.`);
+}
+
 /** Shown wherever the owner has switched shell access off. */
 export const SHELL_OFF = "Shell access to app containers is switched off (allowExec = false).";
 
+/** Creates, runs and deletes apps: container, directories, routes and DB row. */
 export class AppService {
   /** Serialises port allocation with the insert that claims the ports. */
   private readonly allocation = new AppLocks();
@@ -172,19 +184,28 @@ export class AppService {
     }
   }
 
-  private async recentLogs(name: string): Promise<string | null> {
+  /** The end of the app's logs: from its agent, or from the container if the agent does not answer. */
+  async recentLogs(name: string): Promise<string | null> {
     try {
       const { lines } = await this.agent(name).logs({ source: "all", tail: FAILURE_LOG_LINES });
       return lines.map((l) => `[${l.source}] ${l.text}`).join("\n") || null;
     } catch {
-      return null; // It failed before there was an agent to ask.
+      // No agent. The container's own output usually says why.
+    }
+    try {
+      const lines: string[] = [];
+      for await (const l of this.d.runtime.logs(containerName(name), { tail: FAILURE_LOG_LINES })) lines.push(l.text);
+      return lines.join("\n") || null;
+    } catch {
+      return null; // It failed before there was a container.
     }
   }
 
   async start(name: string, actor: string): Promise<AppView> {
     const row = this.mustRow(name);
-    if (row.status === "creating" || row.status === "deleting") {
-      throw new AppError(409, `App "${name}" is ${row.status}; wait for it to finish.`);
+    if (isBusy(row.status)) throw notRunning(name, row.status);
+    if (row.status === "error" && (await this.d.runtime.inspect(oldContainerName(name)))) {
+      throw new AppError(409, `An upgrade of "${name}" still has to be undone. Restart App Toolchest to try that again.`);
     }
     try {
       if (!(await this.d.runtime.inspect(containerName(name)))) {
@@ -205,9 +226,7 @@ export class AppService {
 
   async stop(name: string, actor: string): Promise<AppView> {
     const row = this.mustRow(name);
-    if (row.status === "creating" || row.status === "deleting") {
-      throw new AppError(409, `App "${name}" is ${row.status}; wait for it to finish.`);
-    }
+    if (isBusy(row.status)) throw notRunning(name, row.status);
     await this.d.runtime.stop(containerName(name), 15);
     this.setStatus(name, "stopped", null);
     audit(this.d.db, actor, "app.stop", name);
@@ -238,7 +257,7 @@ export class AppService {
     if (!this.d.config.allowExec) throw new AppError(403, SHELL_OFF);
     const view = this.get(name);
     if (!view) throw new AppError(404, `No app named "${name}".`);
-    if (view.status !== "running") throw new AppError(409, `App "${name}" is ${view.status}; start it first.`);
+    if (view.status !== "running") throw notRunning(name, view.status);
   }
 
   async restart(name: string, actor: string): Promise<AppView> {
@@ -283,8 +302,9 @@ export class AppService {
 
   /** Remove the container, routes, files and DB rows (grants, tokens, promotions and backups cascade). */
   async delete(name: string, actor: string): Promise<void> {
-    if (this.mustRow(name).status === "creating") {
-      throw new AppError(409, `App "${name}" is still being created; cancel that first.`);
+    const { status } = this.mustRow(name);
+    if (status === "creating" || status === "upgrading") {
+      throw new AppError(409, `App "${name}" is ${status}; cancel that or wait for it to finish.`);
     }
     this.setStatus(name, "deleting", null);
     await this.removeAll(name);
@@ -293,6 +313,7 @@ export class AppService {
 
   private async removeAll(name: string): Promise<void> {
     await this.d.runtime.remove(containerName(name));
+    await this.d.runtime.remove(oldContainerName(name));
     await this.d.caddy.removeAppRoutes(name).catch((err: unknown) => {
       // Routes to a deleted app only 502; do not block deletion on Caddy being down.
       console.warn(`[manager] could not remove routes for ${name}: ${(err as Error).message}`);
@@ -337,6 +358,10 @@ export class AppService {
       } catch (err) {
         if (err instanceof AppError) throw err;
         lastErr = err as Error;
+        const container = await this.d.runtime.inspect(containerName(name)).catch(() => null);
+        if (container?.state === "exited" || container?.state === "stopped") {
+          throw new AppError(500, `The container of "${name}" exited with code ${container.exitCode ?? "unknown"}`);
+        }
       }
       await new Promise((r) => setTimeout(r, 500));
     }
@@ -358,6 +383,10 @@ export class AppService {
 
   setPreviewCommit(name: string, commit: string): void {
     this.d.db.update(apps).set({ previewCommit: commit }).where(eq(apps.name, name)).run();
+  }
+
+  setTemplateVersion(name: string, version: string): void {
+    this.d.db.update(apps).set({ templateVersion: version }).where(eq(apps.name, name)).run();
   }
 
   setStatus(name: string, status: AppStatus, detail: string | null): void {
@@ -391,10 +420,23 @@ export class AppService {
     job.signal.throwIfAborted();
 
     job.step("container");
-    const cname = containerName(name);
-    await this.d.runtime.remove(cname);
+    await this.d.runtime.remove(containerName(name));
+    await this.createContainer(name, template);
+    await this.d.runtime.start(containerName(name));
+    job.step("dependencies and first start");
+    await this.waitHealthy(name, HEALTHY_TIMEOUT_MS, job.signal);
+    await this.d.caddy.upsertAppRoutes(this.routed(row));
+    job.signal.throwIfAborted();
+    this.setStatus(name, "running", null);
+    await this.resync(name);
+  }
+
+  /** Create the app's container from `template`, with the app's own ports, directories and secrets. Does not start it. */
+  async createContainer(name: string, template: Template): Promise<void> {
+    const row = this.mustRow(name);
+    const paths = appPaths(this.d.config.dataDir, name);
     await this.d.runtime.createContainer({
-      name: cname,
+      name: containerName(name),
       image: template.image,
       env: {
         TC_AGENT_TOKEN: open(this.d.secretKey, row.agentTokenEnc),
@@ -417,13 +459,11 @@ export class AppService {
       cpus: template.resources.cpus,
       labels: { [APP_LABEL]: name },
     });
-    await this.d.runtime.start(cname);
-    job.step("dependencies and first start");
-    await this.waitHealthy(name, HEALTHY_TIMEOUT_MS, job.signal);
-    await this.d.caddy.upsertAppRoutes(this.routed(row));
-    job.signal.throwIfAborted();
-    this.setStatus(name, "running", null);
-    await this.resync(name);
+  }
+
+  private updateFor(r: AppRow): string | null {
+    const newest = this.d.templates.list().find((t) => t.id === r.template)?.version;
+    return newest && compareVersions(newest, r.templateVersion) > 0 ? newest : null;
   }
 
   private row(name: string): AppRow | undefined {
@@ -443,6 +483,7 @@ export class AppService {
       statusDetail: r.statusDetail,
       template: r.template,
       templateVersion: r.templateVersion,
+      updateTo: this.updateFor(r),
       urls: this.urls(r.name),
       ports: { preview: r.previewPort, live: r.livePort, agent: r.agentPort },
       previewCommit: r.previewCommit,

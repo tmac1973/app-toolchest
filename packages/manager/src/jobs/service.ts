@@ -13,9 +13,9 @@ const KEEP_FINISHED_MS = 30 * 24 * 60 * 60 * 1000;
 const RESTARTED = "The manager restarted during this job.";
 
 /** These change live files or PocketBase data, so only one runs at a time per app. */
-const EXCLUSIVE: ReadonlySet<JobType> = new Set(["promote", "rollback", "backup", "restore"]);
+const EXCLUSIVE: ReadonlySet<JobType> = new Set(["promote", "rollback", "backup", "restore", "upgrade"]);
 /** These can be stopped while they run; the others only while they wait. */
-const STOPPABLE: ReadonlySet<JobType> = new Set(["create", "promote"]);
+const STOPPABLE: ReadonlySet<JobType> = new Set(["create", "promote", "upgrade"]);
 
 type JobRow = typeof jobs.$inferSelect;
 export type JobView = JobRow & {
@@ -156,6 +156,7 @@ export class JobService {
     const ctx: JobContext = {
       signal: entry.abort.signal,
       step: (name) => this.set(id, { step: name }),
+      note: (data) => this.set(id, { result: data }),
     };
     try {
       this.finish(id, entry, { status: "succeeded", result: await body(ctx) });

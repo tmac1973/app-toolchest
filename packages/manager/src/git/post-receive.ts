@@ -31,6 +31,17 @@ export class PushHandler {
     void this.handle(app);
   };
 
+  /** Resolves when nothing is being processed for `app`. */
+  settled(app: string): Promise<void> {
+    return this.chains.get(app) ?? Promise.resolve();
+  }
+
+  /** Write the commit the preview should have into its source directory again. */
+  async checkoutCurrent(app: string): Promise<void> {
+    const commit = this.d.apps.get(app)?.previewCommit;
+    if (commit) await this.checkout(app, commit);
+  }
+
   /** Queue a push for `app`; resolves when it has been processed. */
   handle(app: string): Promise<void> {
     const prev = this.chains.get(app) ?? Promise.resolve();
@@ -44,13 +55,22 @@ export class PushHandler {
     return next;
   }
 
+  private async checkout(app: string, commit: string): Promise<void> {
+    await this.d.repos.checkout(app, commit, appPaths(this.d.dataDir, app).src, previewIndexFile(this.d.dataDir, app));
+  }
+
   private async process(app: string): Promise<void> {
     const view = this.d.apps.get(app);
     if (!view || view.status === "deleting") return;
+    if (view.status === "upgrading") {
+      // The files are being copied, and may be put back. The upgrade asks again when it ends.
+      audit(this.d.db, "system", "git.push", app, { sync: "deferred until the upgrade ends" });
+      return;
+    }
     const sha = await this.d.repos.resolve(app, MAIN);
     if (!sha || sha === view.previewCommit) return;
 
-    await this.d.repos.checkout(app, sha, appPaths(this.d.dataDir, app).src, previewIndexFile(this.d.dataDir, app));
+    await this.checkout(app, sha);
     this.d.apps.setPreviewCommit(app, sha);
 
     const retries = this.d.syncRetryMs ?? SYNC_RETRY_MS;

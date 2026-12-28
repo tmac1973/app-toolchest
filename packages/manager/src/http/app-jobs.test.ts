@@ -63,3 +63,31 @@ describe("jobs on the app page", () => {
     deps.jobs.cancel(job.id);
   });
 });
+
+describe("upgrades on the web pages", () => {
+  it("offers one for an app on an older template version, and only there", async () => {
+    // Test rows are on 1.0.0; the registry has something newer.
+    const newest = deps.templates.get("web-pocketbase").version;
+    expect(await (await get("/")).text()).toContain("badge-update");
+    const page = await (await get("/apps/alpha")).text();
+    expect(page).toContain(`Update available: 1.0.0 → ${newest}`);
+    expect(page).toContain('action="/apps/alpha/upgrade"');
+
+    deps.apps.setTemplateVersion("alpha", newest);
+    deps.apps.setTemplateVersion("beta", "99.0.0");
+    expect(await (await get("/")).text()).not.toContain("badge-update");
+    expect(await (await get("/apps/beta")).text()).not.toContain("/upgrade");
+    const refused = await post("/apps/alpha/upgrade");
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toContain("already has the newest template version");
+  });
+
+  it("shows no controls while an app is upgrading", async () => {
+    deps.apps.setStatus("alpha", "upgrading", null);
+    const page = await (await get("/apps/alpha")).text();
+    expect(page).toContain("badge-upgrading");
+    expect(page).toContain('hx-get="/apps/alpha/status"');
+    for (const action of ["upgrade", "start", "stop", "delete"]) expect(page).not.toContain(`action="/apps/alpha/${action}"`);
+    expect((await get("/apps/alpha/status")).headers.get("hx-refresh")).toBeNull();
+  });
+});

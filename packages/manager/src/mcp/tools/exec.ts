@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { AppError } from "../../apps/service.js";
+import { AppError, notRunning } from "../../apps/service.js";
 import { audit } from "../../audit.js";
 import { requireApp, type McpContext } from "../context.js";
 import { truncateTail } from "../format.js";
@@ -30,8 +30,9 @@ export function registerExecTools(server: McpServer, ctx: McpContext): void {
     async ({ app, command, cwd, timeout_sec }) => {
       requireApp(ctx, app);
       const { apps, db, jobs } = ctx.deps;
-      const status = apps.get(app)?.status;
-      if (status !== "running") throw new AppError(409, `App "${app}" is ${status ?? "gone"}; start it first.`);
+      const view = apps.get(app);
+      if (!view) throw new AppError(404, `No app named "${app}".`);
+      if (view.status !== "running") throw notRunning(app, view.status);
       const job = jobs.start({ type: "exec", app, actor: ctx.actor, clientId: ctx.clientId }, async () => {
         const r = await apps.exec(app, command, { cwd, timeoutSec: timeout_sec });
         // Kept apart from the generic mcp.app_exec record so reviews can see what ran.

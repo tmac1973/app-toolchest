@@ -72,6 +72,12 @@ export class TemplateRegistry {
   }
 }
 
+/** Order of two `x.y.z` versions: negative, zero or positive. */
+export function compareVersions(a: string, b: string): number {
+  const [x, y] = [a, b].map((v) => v.split(".").map(Number)) as [number[], number[]];
+  return x[0]! - y[0]! || x[1]! - y[1]! || x[2]! - y[2]!;
+}
+
 export interface EnsureImageOptions {
   /** Path to `agent.mjs`. Default: `packages/agent/dist/agent.mjs`. */
   agentBundle?: string;

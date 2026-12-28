@@ -2,12 +2,14 @@
 export interface JobContext {
   /** Name the step that starts now; clients see it while they poll. */
   step(name: string): void;
+  /** Store data in the job row now, for recovery if the manager dies. The final result replaces it. */
+  note(data: Record<string, unknown>): void;
   /** Aborted when somebody cancels the job. */
   readonly signal: AbortSignal;
 }
 
 /** For running a job body outside a job (tests, scripts). */
-export const NO_JOB: JobContext = { step: () => {}, signal: new AbortController().signal };
+export const NO_JOB: JobContext = { step: () => {}, note: () => {}, signal: new AbortController().signal };
 
 /** An expected failure of a job, with whatever helps the client act on it. */
 export class JobFailure extends Error {

@@ -4,6 +4,7 @@ import { AppLocks } from "./apps/locks.js";
 import { reconcile } from "./apps/reconcile.js";
 import { ReleaseService } from "./apps/releases.js";
 import { AppService } from "./apps/service.js";
+import { UpgradeService } from "./apps/upgrade.js";
 import { FailureLimiter } from "./auth/rate-limit.js";
 import { BrowserPool } from "./browser/pool.js";
 import { SessionStore } from "./browser/sessions.js";
@@ -40,6 +41,7 @@ export async function main(): Promise<void> {
   const jobs = new JobService({ db, locks });
   const releases = new ReleaseService({ db, dataDir: config.dataDir, repos, apps });
   const backups = new BackupService({ db, apps });
+  const upgrades = new UpgradeService({ db, dataDir: config.dataDir, apps, backups, jobs, pushes, runtime, templates });
   const oauth = new OAuthProvider({ db, secretKey, resourceUrl: mcpResourceUrl(config), consentPath: "/oauth/consent" });
 
   const browser = new BrowserPool();
@@ -53,6 +55,7 @@ export async function main(): Promise<void> {
     pushes,
     releases,
     backups,
+    upgrades,
     jobs,
     oauth,
     templates,
@@ -66,7 +69,7 @@ export async function main(): Promise<void> {
   console.info(`[manager] data dir ${config.dataDir}`);
 
   // Bring containers and routes back in line with the DB. Does not block serving.
-  void reconcile(apps, runtime, caddy)
+  void reconcile(apps, runtime, caddy, upgrades)
     .then((r) => {
       if (r.started.length) console.info(`[manager] restarted apps: ${r.started.join(", ")}`);
     })

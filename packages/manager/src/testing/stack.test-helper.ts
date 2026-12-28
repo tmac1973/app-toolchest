@@ -9,6 +9,7 @@ import { BackupService } from "../apps/backups.js";
 import { AppLocks } from "../apps/locks.js";
 import { ReleaseService } from "../apps/releases.js";
 import { AppService } from "../apps/service.js";
+import { UpgradeService } from "../apps/upgrade.js";
 import { FailureLimiter } from "../auth/rate-limit.js";
 import { loadConfig, type Config } from "../config.js";
 import { openDb } from "../db/index.js";
@@ -69,6 +70,7 @@ export function makeDeps(env: Record<string, string> = {}): TestDeps {
   const jobs = new JobService({ db, locks });
   const releases = new ReleaseService({ db, dataDir: config.dataDir, repos, apps });
   const backups = new BackupService({ db, apps });
+  const upgrades = new UpgradeService({ db, dataDir: config.dataDir, apps, backups, jobs, pushes, runtime, templates });
   return {
     browser: new BrowserPool({ idleMs: 5_000 }),
     browserSessions: new SessionStore(),
@@ -81,6 +83,7 @@ export function makeDeps(env: Record<string, string> = {}): TestDeps {
     pushes,
     releases,
     backups,
+    upgrades,
     jobs,
     locks,
     oauth,
