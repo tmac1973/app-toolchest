@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createSession } from "../auth/session.js";
-import { makeDeps } from "../testing/stack.test-helper.js";
+import { insertAppRow, makeDeps } from "../testing/stack.test-helper.js";
 import { authorityDir } from "../tls/authority.js";
 import { createAdmin } from "./admin.js";
 import { createApp } from "./server.js";
@@ -79,6 +79,39 @@ describe("the certificate page", () => {
     expect(pem).not.toContain("PRIVATE KEY");
     createAdmin(d.db, "owner", "a-long-enough-password");
     expect(await (await app.request("/login")).text()).toContain('href="/certificate"');
+
+    const info = (await (await app.request("/api/info")).json()) as Record<string, string>;
+    expect(info).toMatchObject({ tls: "private", ca_pem: pem, ca_sha256: fingerprint });
+  });
+});
+
+describe("connecting from another computer", () => {
+  const own = "NODE_EXTRA_CA_CERTS";
+  it.each([
+    ["localhost", {}, "http://localhost:8080/mcp", false],
+    ["its own certificate", { TC_NETWORK_HOST: "box.lan" }, "https://box.lan:8443/mcp", true],
+    ["your certificate", { TC_NETWORK_HOST: "box.lan", TC_TLS: "files", TC_TLS_CERT: "/c", TC_TLS_KEY: "/k" }, "https://box.lan:8443/mcp", false],
+  ])("the pages have the right commands with %s", async (_mode, env, url, needsCertificate) => {
+    const d = deps(env);
+    createAdmin(d.db, "owner", "a-long-enough-password");
+    insertAppRow(d, "notes");
+    const app = createApp(d);
+    const s = createSession(d.db);
+    const cookie = `${"TC_NETWORK_HOST" in env ? "__Host-" : ""}tc_session=${s.id}`;
+    const connections = await (await app.request("/connections", { headers: { cookie } })).text();
+    expect(connections).toContain(`claude mcp add -s user --transport http toolchest ${url}`);
+    expect(connections.includes(own)).toBe(needsCertificate);
+
+    const page = await (
+      await app.request("/apps/notes/git-tokens", {
+        method: "POST",
+        headers: { cookie, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ _csrf: s.csrfToken, label: "laptop" }).toString(),
+      })
+    ).text();
+    expect(page).toMatch(/git remote add toolchest https?:\/\/toolchest:tcg_/);
+    expect(page.includes("sslCAInfo")).toBe(needsCertificate);
+    expect(page.includes('href="/ca.crt"')).toBe(needsCertificate);
   });
 });
 

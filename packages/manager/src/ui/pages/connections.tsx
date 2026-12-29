@@ -18,11 +18,14 @@ export function ConnectionsPage({
   connections,
   apps,
   mcpUrl,
+  ownCertificate,
 }: {
   csrf: string;
   connections: ConnectionView[];
   apps: string[];
   mcpUrl: string;
+  /** Whether computers have to be told to trust this server. */
+  ownCertificate: boolean;
 }) {
   return (
     <Layout title="Connections" logoutCsrf={csrf}>
@@ -35,7 +38,16 @@ export function ConnectionsPage({
         <p>
           MCP URL: <code>{mcpUrl}</code>
         </p>
-        <pre>{`claude mcp add --transport http toolchest ${mcpUrl}`}</pre>
+        <pre>{`claude mcp add -s user --transport http toolchest ${mcpUrl}`}</pre>
+        {ownCertificate && (
+          <>
+            <p>
+              The computer it runs on has to trust this server first: <a href="/certificate">install the certificate</a>. If you
+              can't install it there, save it as a file and start Claude Code with:
+            </p>
+            <pre>NODE_EXTRA_CA_CERTS=/path/to/app-toolchest-ca.crt claude</pre>
+          </>
+        )}
       </section>
 
       {connections.length === 0 && (

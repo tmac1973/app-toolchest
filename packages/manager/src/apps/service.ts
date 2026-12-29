@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { isValidAppName, type agentApi, type Backend, type MountName } from "@toolchest/shared";
-import { eq } from "drizzle-orm";
+import { and, eq, type SQL } from "drizzle-orm";
 import { addressesOf, type Sites } from "../addresses.js";
 import { audit } from "../audit.js";
 import type { Config } from "../config.js";
@@ -35,7 +35,15 @@ export class AppError extends Error {
   }
 }
 
+/** A create request as its sender knows it. */
+export interface AppRequest {
+  clientId: string;
+  id: string;
+}
+
 export interface AppView {
+  /** Random, and never used again: a new app with an old name has a new id. */
+  id: string;
   name: string;
   status: AppStatus;
   statusDetail: string | null;
@@ -101,6 +109,19 @@ export class AppService {
     return row ? this.view(row) : null;
   }
 
+  findById(id: string): AppView | null {
+    return this.find(eq(apps.appId, id));
+  }
+
+  findByRequest(request: AppRequest): AppView | null {
+    return this.find(and(eq(apps.requestClientId, request.clientId), eq(apps.requestId, request.id)));
+  }
+
+  private find(where: SQL | undefined): AppView | null {
+    const row = this.d.db.select().from(apps).where(where).get();
+    return row ? this.view(row) : null;
+  }
+
   /** Agent client for a running app. */
   agent(name: string): AgentClient {
     const row = this.mustRow(name);
@@ -124,25 +145,27 @@ export class AppService {
   }
 
   /** Check the name and claim it with its ports (status `creating`). `provision` does the rest. */
-  async reserve(name: string, actor: string, templateId = DEFAULT_TEMPLATE): Promise<AppView> {
+  async reserve(name: string, actor: string, templateId = DEFAULT_TEMPLATE, request?: AppRequest): Promise<AppView> {
     if (!isValidAppName(name)) {
       throw new AppError(
         400,
         "App names are 3–32 characters: lowercase letters, digits and dashes, starting with a letter. Names ending in -preview and the names toolchest, localhost, www and api are reserved.",
       );
     }
+    const made = request && this.findByRequest(request);
+    if (made) throw new AppError(409, `That request_id was used before, for the app "${made.name}". Use a new one for each app.`);
     if (this.row(name)) throw new AppError(409, `An app named "${name}" already exists.`);
     const template = this.d.templates.list().find((t) => t.id === templateId);
     if (!template) {
       const known = this.d.templates.list().map((t) => t.id).join(", ");
       throw new AppError(400, `Unknown template "${templateId}". Available: ${known}.`);
     }
-    await this.allocation.run("ports", () => this.insertRow(name, template));
+    await this.allocation.run("ports", () => this.insertRow(name, template, request));
     audit(this.d.db, actor, "app.create", name, { template: template.id, version: template.version });
     return this.view(this.mustRow(name));
   }
 
-  private async insertRow(name: string, template: Template): Promise<void> {
+  private async insertRow(name: string, template: Template, request?: AppRequest): Promise<void> {
     const ports = await allocatePorts(this.d.db, this.d.config.portRange);
     const agentToken = randomToken(32);
     // The columns are required, so apps on another backend get empty strings.
@@ -165,6 +188,8 @@ export class AppService {
           agentTokenEnc: seal(this.d.secretKey, agentToken),
           pbSuperuserEmail: superuser.email,
           pbSuperuserPasswordEnc: superuser.passwordEnc,
+          requestClientId: request?.clientId,
+          requestId: request?.id,
         })
         .run();
     } catch (err) {
@@ -569,6 +594,7 @@ export class AppService {
 
   private view(r: AppRow): AppView {
     return {
+      id: r.appId,
       name: r.name,
       status: r.status,
       statusDetail: r.statusDetail,

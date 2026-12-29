@@ -1,10 +1,17 @@
 import { sql } from "drizzle-orm";
+import { randomId } from "../crypto.js";
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 const createdAt = () =>
   integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .default(sql`(unixepoch('subsec') * 1000)`);
+
+/** This server's own id. Exactly one row (id = 1), which the migration makes. */
+export const server = sqliteTable("server", {
+  id: integer("id").primaryKey(),
+  serverId: text("server_id").notNull(),
+});
 
 /** The single owner account. Exactly one row (id = 1) once setup has run. */
 export const admin = sqliteTable("admin", {
@@ -30,23 +37,32 @@ export const sessions = sqliteTable(
 export const appStatuses = ["creating", "running", "stopped", "error", "deleting", "upgrading"] as const;
 export type AppStatus = (typeof appStatuses)[number];
 
-export const apps = sqliteTable("apps", {
-  name: text("name").primaryKey(),
-  status: text("status", { enum: appStatuses }).notNull(),
-  statusDetail: text("status_detail"),
-  template: text("template").notNull(),
-  templateVersion: text("template_version").notNull(),
-  previewPort: integer("preview_port").notNull().unique(),
-  livePort: integer("live_port").notNull().unique(),
-  agentPort: integer("agent_port").notNull().unique(),
-  agentTokenHash: text("agent_token_hash").notNull(),
-  agentTokenEnc: text("agent_token_enc").notNull(),
-  pbSuperuserEmail: text("pb_superuser_email").notNull(),
-  pbSuperuserPasswordEnc: text("pb_superuser_password_enc").notNull(),
-  previewCommit: text("preview_commit"),
-  liveCommit: text("live_commit"),
-  createdAt: createdAt(),
-});
+export const apps = sqliteTable(
+  "apps",
+  {
+    name: text("name").primaryKey(),
+    status: text("status", { enum: appStatuses }).notNull(),
+    statusDetail: text("status_detail"),
+    template: text("template").notNull(),
+    templateVersion: text("template_version").notNull(),
+    previewPort: integer("preview_port").notNull().unique(),
+    livePort: integer("live_port").notNull().unique(),
+    agentPort: integer("agent_port").notNull().unique(),
+    agentTokenHash: text("agent_token_hash").notNull(),
+    agentTokenEnc: text("agent_token_enc").notNull(),
+    pbSuperuserEmail: text("pb_superuser_email").notNull(),
+    pbSuperuserPasswordEnc: text("pb_superuser_password_enc").notNull(),
+    previewCommit: text("preview_commit"),
+    liveCommit: text("live_commit"),
+    /** Tells apart two apps that had the same name, one after the other. */
+    appId: text("app_id").notNull().$defaultFn(randomId),
+    /** The connection that made the app over MCP, and the id it chose for that request. */
+    requestClientId: text("request_client_id"),
+    requestId: text("request_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("apps_app_id").on(t.appId), uniqueIndex("apps_request").on(t.requestClientId, t.requestId)],
+);
 
 export const oauthClients = sqliteTable("oauth_clients", {
   clientId: text("client_id").primaryKey(),

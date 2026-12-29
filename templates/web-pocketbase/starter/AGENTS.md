@@ -21,6 +21,8 @@ This app is hosted by **App Toolchest**. You write code in your local clone and 
 
 Only `main` deploys. Pushes to other branches are stored but not run. Force-pushes to `main` are rejected: fix forward with a new commit, or `git revert`.
 
+If git reports a certificate problem, call `app_connect` and do what its first note says. Never switch certificate checks off.
+
 ## Rules
 
 - **Use relative URLs.** Call PocketBase as `/api/...` (the SDK in `src/pb.ts` already does). Never hard-code a host or port; the same code runs on preview and live.

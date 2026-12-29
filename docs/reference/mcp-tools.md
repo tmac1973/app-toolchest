@@ -2,7 +2,7 @@
 
 # MCP tools
 
-App Toolchest's MCP server has 25 tools. A connection sees all of them, with two exceptions: the `pb_*` tools appear only if it was granted an app that uses PocketBase or may create apps, and `app_exec` is missing if the owner has switched shell access off (`allowExec = false`). Tools that take an `app` only work for apps the connection was granted, and `apps_create` needs the **Create apps** grant.
+App Toolchest's MCP server has 26 tools. A connection sees all of them, with two exceptions: the `pb_*` tools appear only if it was granted an app that uses PocketBase or may create apps, and `app_exec` is missing if the owner has switched shell access off (`allowExec = false`). Tools that take an `app` only work for apps the connection was granted, and `apps_create` needs the **Create apps** grant.
 
 ## Server instructions
 
@@ -13,7 +13,7 @@ App Toolchest hosts web apps in containers. Each app is made from a template, wh
 
 Workflow:
 1. apps_list to see apps you can use, or apps_create to make a new one (templates_list shows the choices). For a project that already exists, pass empty: true and follow template_guide before the first push.
-2. app_connect to get a clone command; clone, then read AGENTS.md in the clone (also available as a resource). It explains the app's stack and rules.
+2. app_connect to get a clone command; do what its notes say, clone, then read AGENTS.md in the clone (also available as a resource). It explains the app's stack and rules.
 3. Edit locally, commit, and `git push toolchest main`. Each push updates the app's preview URL.
 4. After every push, call app_sync_status until state is "synced" (or read the failure and fix it). app_logs has details.
 5. See the result with preview_screenshot (or preview_console for errors only). In an app with PocketBase, check the schema with pb_collections and data with pb_records. In an app with SQLite, check the schema and data with db_query.
@@ -32,7 +32,7 @@ Tools that take an "app" only work for apps this connection was granted.
 
 **Connect to app repo**
 
-Get a git URL and token for an app's repository, plus the exact command to clone it, or, for an app that is still empty, to add it as a remote to your project. Pushing to main updates the preview. Call once per working copy.
+Get a git URL and token for an app's repository, plus the exact command to clone it, or, for an app that is still empty, to add it as a remote to your project. If the server signs its own certificates, the answer includes ca_pem, which git needs as a file. Pushing to main updates the preview. Call once per working copy.
 
 | Argument | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -62,16 +62,30 @@ Create a new web app from a template. node-sqlite: Vite + TypeScript frontend, a
 | `name` | string | yes |  | 3–32 chars: lowercase letters, digits and dashes, starting with a letter. Used in the URL, e.g. my-game. |
 | `template` | string |  | `"web-pocketbase"` | Template id from templates_list. |
 | `empty` | boolean |  | `false` | Create the app without starter code, so the first push can bring an existing project with any history. |
+| `request_id` | string |  |  | Optional. An id of your own for this request, new for each app. If the answer gets lost, apps_lookup finds the app by it. |
 
 ### `apps_list`
 
 **List apps**
 
-List the App Toolchest apps this connection may use, with status, preview and live URLs, and the commits each serves.
+List the App Toolchest apps this connection may use, with status, preview and live URLs, and the commits each serves. app_id stays with an app; a later app with the same name has another one.
 
 Hints: read-only.
 
 No arguments.
+
+### `apps_lookup`
+
+**Look up an app by id**
+
+For programs that keep track of the apps they made; agents rarely need it. Pass an app_id, or the request_id this connection gave to apps_create. result is "exists" with the app; "no_access" if the app exists but this connection has no grant for it; "gone" if no app has that app_id any more; or "unknown" if there is no app from that request_id: it was refused, it failed, the app was deleted, or another connection sent it. Needs permission to create apps.
+
+Hints: read-only.
+
+| Argument | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `app_id` | string |  |  | The app_id that apps_create, apps_list or app_status returned. |
+| `request_id` | string |  |  | The request_id this connection passed to apps_create. |
 
 ### `template_guide`
 
