@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { addressesOf } from "./addresses.js";
 import { BackupService } from "./apps/backups.js";
 import { ExportService } from "./apps/export.js";
 import { AppLocks } from "./apps/locks.js";
@@ -19,7 +20,6 @@ import { JobService } from "./jobs/service.js";
 import { PushHandler } from "./git/post-receive.js";
 import { RepoStore } from "./git/repos.js";
 import { createApp, startServer } from "./http/server.js";
-import { mcpResourceUrl } from "./oauth/mount.js";
 import { OAuthProvider } from "./oauth/provider.js";
 import { CaddyAdmin } from "./routing/caddy.js";
 import { createRuntime } from "./runtime/index.js";
@@ -44,7 +44,8 @@ export async function main(): Promise<void> {
   const backups = new BackupService({ db, apps });
   const upgrades = new UpgradeService({ db, dataDir: config.dataDir, repos, apps, backups, jobs, pushes, runtime, templates });
   const exports = new ExportService({ db, dataDir: config.dataDir, repos, apps, backups, runtime, templates });
-  const oauth = new OAuthProvider({ db, secretKey, resourceUrl: mcpResourceUrl(config), consentPath: "/oauth/consent" });
+  const addresses = addressesOf(config);
+  const oauth = new OAuthProvider({ db, secretKey, resourceUrl: new URL(addresses.mcp), consentPath: "/oauth/consent" });
 
   const browser = new BrowserPool();
   const deps: Deps = {
@@ -68,7 +69,7 @@ export async function main(): Promise<void> {
   // Before serving: end what the last process left unfinished, so new jobs cannot overtake it.
   const finishRecovery = beginRecovery({ jobs, releases, locks });
   const server = await startServer(createApp(deps), deps);
-  console.info(`[manager] listening on http://${config.listen} (public URL ${config.publicUrl})`);
+  console.info(`[manager] listening on http://${config.listen} (public URL ${addresses.base})`);
   console.info(`[manager] data dir ${config.dataDir}`);
 
   // Bring containers and routes back in line with the DB. Does not block serving.

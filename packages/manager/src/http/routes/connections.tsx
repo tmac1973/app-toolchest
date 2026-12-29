@@ -1,5 +1,6 @@
 import { desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
+import { addressesOf } from "../../addresses.js";
 import { audit } from "../../audit.js";
 import { oauthClients } from "../../db/schema.js";
 import { getGrants, setGrants } from "../../oauth/grants.js";
@@ -30,7 +31,7 @@ connectionRoutes.get("/connections", (c) => {
       csrf={c.var.csrfToken}
       connections={connections}
       apps={apps.list().map((a) => a.name)}
-      publicUrl={config.publicUrl}
+      mcpUrl={addressesOf(config).mcp}
     />,
   );
 });

@@ -6,7 +6,7 @@
  *   tsx scripts/install-helper.ts caddyfile   # the host Caddyfile for that config
  */
 import { loadConfig } from "../src/config.js";
-import { renderHostCaddyfile } from "../src/routing/caddy.js";
+import { renderHostCaddyfile } from "../src/routing/caddyfile.js";
 
 const config = loadConfig();
 switch (process.argv[2]) {

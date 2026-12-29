@@ -6,6 +6,7 @@ import { PassThrough } from "node:stream";
 import type { agentApi } from "@toolchest/shared";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
+import { addressesOf } from "../addresses.js";
 import type { AgentClient } from "../apps/agent-client.js";
 import type { Terminal } from "../apps/terminal.js";
 import { createSession, SESSION_COOKIE } from "../auth/session.js";
@@ -13,7 +14,6 @@ import { auditLog } from "../db/schema.js";
 import { freePort, insertAppRow, makeDeps, startManager, type TestDeps } from "../testing/stack.test-helper.js";
 import { createAdmin } from "./admin.js";
 import { LogCursor, logLineHtml } from "./routes/logs-sse.js";
-import { uiOrigins } from "./routes/terminal-ws.js";
 
 let root: string;
 let deps: TestDeps;
@@ -79,7 +79,7 @@ const nextMessage = (ws: WebSocket) =>
 
 describe("terminal WebSocket", () => {
   it("lists the public URL origin and the LAN origin", () => {
-    expect(uiOrigins(deps.config)).toEqual([ORIGIN, "http://192.168.1.20:8080"]);
+    expect(addressesOf(deps.config).origins).toEqual([ORIGIN, "http://192.168.1.20:8080"]);
   });
 
   it("refuses a socket without a session with 401", async () => {

@@ -8,7 +8,7 @@ With one host name in the config, App Toolchest serves the manager, git, MCP and
 ## Files touched
 - `packages/manager/src/config.ts`, `config.test.ts`: `networkHost` (`TC_NETWORK_HOST`) and `httpsPort` (`TC_HTTPS_PORT`, 8443).
 - `packages/manager/src/addresses.ts`: network addresses.
-- `packages/manager/src/routing/caddy.ts`, `caddy.test.ts`: the network Caddyfile.
+- `packages/manager/src/routing/{caddyfile,caddy}.ts`, `caddy.test.ts`: the network Caddyfile.
 - `packages/manager/src/http/routes/certificate.tsx`, `ui/pages/certificate.tsx` (new): the certificate page.
 - `packages/manager/src/apps/service.ts`, `packages/manager/src/runtime/`: recreate containers with an outdated `TC_PUBLIC_PORT`.
 - `packages/manager/src/http/server.tsx`, `http/middleware/session.ts`: headers and cookies.

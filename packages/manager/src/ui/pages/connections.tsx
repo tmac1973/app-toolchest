@@ -17,12 +17,12 @@ export function ConnectionsPage({
   csrf,
   connections,
   apps,
-  publicUrl,
+  mcpUrl,
 }: {
   csrf: string;
   connections: ConnectionView[];
   apps: string[];
-  publicUrl: string;
+  mcpUrl: string;
 }) {
   return (
     <Layout title="Connections" logoutCsrf={csrf}>
@@ -33,9 +33,9 @@ export function ConnectionsPage({
         <h1>Connections</h1>
         <p class="muted">Coding tools connected over MCP. Each one only sees the apps you grant it.</p>
         <p>
-          MCP URL: <code>{publicUrl}/mcp</code>
+          MCP URL: <code>{mcpUrl}</code>
         </p>
-        <pre>{`claude mcp add --transport http toolchest ${publicUrl}/mcp`}</pre>
+        <pre>{`claude mcp add --transport http toolchest ${mcpUrl}`}</pre>
       </section>
 
       {connections.length === 0 && (

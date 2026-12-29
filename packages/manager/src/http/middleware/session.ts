@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
+import { addressesOf } from "../../addresses.js";
 import { lookupSession, SESSION_COOKIE, SESSION_TTL_MS, type CreatedSession } from "../../auth/session.js";
 import { randomToken, safeEqual } from "../../crypto.js";
 import type { AppEnv } from "../context.js";
@@ -14,7 +15,7 @@ const CSRF_EXEMPT_PREFIXES = ["/git/", "/mcp"];
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 function secureCookies(c: Context<AppEnv>): boolean {
-  return c.var.deps.config.publicUrl.startsWith("https://");
+  return addressesOf(c.var.deps.config).secure;
 }
 
 export function setSessionCookie(c: Context<AppEnv>, session: CreatedSession): void {

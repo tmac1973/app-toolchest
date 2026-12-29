@@ -18,11 +18,12 @@ import { apps as appsTable } from "../db/schema.js";
 import { JobService } from "../jobs/service.js";
 import { PushHandler } from "../git/post-receive.js";
 import { RepoStore } from "../git/repos.js";
-import { mcpResourceUrl } from "../oauth/mount.js";
+import { addressesOf } from "../addresses.js";
 import { OAuthProvider } from "../oauth/provider.js";
 import type { Deps } from "../http/context.js";
 import { createApp, startServer } from "../http/server.js";
-import { CaddyAdmin, renderHostCaddyfile } from "../routing/caddy.js";
+import { CaddyAdmin } from "../routing/caddy.js";
+import { renderHostCaddyfile } from "../routing/caddyfile.js";
 import { createRuntime } from "../runtime/index.js";
 import { TemplateRegistry } from "../templates/registry.js";
 
@@ -77,7 +78,7 @@ export function makeDeps(env: Record<string, string> = {}, templates = new Templ
   const caddy = new CaddyAdmin(config);
   const repos = new RepoStore(config.dataDir);
   const apps = new AppService({ config, db, secretKey, runtime, templates, caddy, repos });
-  const oauth = new OAuthProvider({ db, secretKey, resourceUrl: mcpResourceUrl(config), consentPath: "/oauth/consent" });
+  const oauth = new OAuthProvider({ db, secretKey, resourceUrl: new URL(addressesOf(config).mcp), consentPath: "/oauth/consent" });
   const pushes = new PushHandler({ db, dataDir: config.dataDir, repos, apps });
   const locks = new AppLocks();
   const jobs = new JobService({ db, locks });
@@ -170,7 +171,7 @@ export async function issueTestToken(
   let location = "";
   await deps.oauth.authorize(
     client,
-    { codeChallenge: "unused-in-direct-exchange", redirectUri: "http://127.0.0.1:9/callback", resource: mcpResourceUrl(deps.config) },
+    { codeChallenge: "unused-in-direct-exchange", redirectUri: "http://127.0.0.1:9/callback", resource: new URL(addressesOf(deps.config).mcp) },
     { redirect: (_status: number, url: string) => (location = url) } as never,
   );
   const id = new URL(location, "http://x").searchParams.get("request")!;

@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { mcpResourceUrl } from "../../oauth/mount.js";
+import { addressesOf } from "../../addresses.js";
 import { VERSION } from "../../version.js";
 import type { AppEnv } from "../context.js";
 
@@ -7,5 +7,5 @@ import type { AppEnv } from "../context.js";
 export const infoRoutes = new Hono<AppEnv>();
 
 infoRoutes.get("/api/info", (c) =>
-  c.json({ name: "app-toolchest", version: VERSION, mcp_url: mcpResourceUrl(c.var.deps.config).href }),
+  c.json({ name: "app-toolchest", version: VERSION, mcp_url: addressesOf(c.var.deps.config).mcp }),
 );

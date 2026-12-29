@@ -4,7 +4,8 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../config.js";
-import { CaddyAdmin, renderHostCaddyfile } from "./caddy.js";
+import { CaddyAdmin } from "./caddy.js";
+import { renderHostCaddyfile } from "./caddyfile.js";
 
 /** Minimal fake of Caddy's admin API: a route list with @id lookup. */
 function fakeCaddy() {

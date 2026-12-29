@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { Hono } from "hono";
 import type { AppEnv, Deps } from "../http/context.js";
-import { mcpResourceUrl, resourceMetadataUrl } from "../oauth/mount.js";
+import { addressesOf } from "../addresses.js";
 import { VERSION } from "../version.js";
 import { mayUseBackend, mcpContext, type McpContext } from "./context.js";
 import { registerResources } from "./resources.js";
@@ -52,13 +52,13 @@ export function buildMcpServer(ctx: McpContext): McpServer {
 /** `/mcp`: bearer-token auth, then a stateless Streamable HTTP exchange. */
 export function mcpRoutes(deps: Deps): Hono<AppEnv> {
   const routes = new Hono<AppEnv>();
-  const resource = mcpResourceUrl(deps.config).href;
+  const { mcp: resource, resourceMetadata } = addressesOf(deps.config);
 
   routes.all("/mcp", async (c) => {
     const header = c.req.header("authorization") ?? "";
     const token = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
     const challenge = (error?: string) =>
-      `Bearer${error ? ` error="${error}",` : ""} resource_metadata="${resourceMetadataUrl(deps.config)}"`;
+      `Bearer${error ? ` error="${error}",` : ""} resource_metadata="${resourceMetadata}"`;
     if (!token) {
       return c.json({ error: "unauthorized", error_description: "Authorization required" }, 401, {
         "WWW-Authenticate": challenge(),
