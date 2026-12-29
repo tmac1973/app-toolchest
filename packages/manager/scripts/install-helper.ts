@@ -3,7 +3,7 @@
  * config the manager will (defaults < config.toml < TC_* environment).
  *
  *   tsx scripts/install-helper.ts config               # resolved config as JSON
- *   tsx scripts/install-helper.ts config-with HOST     # the same, as if networkHost were HOST; writes nothing
+ *   tsx scripts/install-helper.ts check [HOST]         # the same, as if networkHost were HOST, after a look at the certificate files
  *   tsx scripts/install-helper.ts set-network HOST     # write networkHost to the config file
  *   tsx scripts/install-helper.ts caddyfile            # the host Caddyfile for that config
  *   tsx scripts/install-helper.ts names                # warnings about names that don't lead here
@@ -18,6 +18,7 @@ import { addressesOf } from "../src/addresses.js";
 import { loadConfig, type Config } from "../src/config.js";
 import { renderHostCaddyfile } from "../src/routing/caddyfile.js";
 import { readAuthority } from "../src/tls/authority.js";
+import { certificateFiles, checkCertificateFiles } from "../src/tls/files.js";
 
 const configFile =
   process.env.TC_CONFIG ?? join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "app-toolchest", "config.toml");
@@ -55,7 +56,8 @@ async function nameWarnings(config: Config): Promise<string[]> {
   for (const name of [config.networkHost, `check.${config.networkHost}`]) {
     const found = (await lookup(name, { all: true }).catch(() => [])).map((a) => a.address);
     if (found.length === 0) warnings.push(`${name} does not resolve.`);
-    else if (!found.some((a) => mine.has(a))) warnings.push(`${name} resolves to ${found.join(", ")}, which is not this machine.`);
+    // Behind a proxy the names lead there, wherever it is.
+    else if (config.tls !== "proxy" && !found.some((a) => mine.has(a))) warnings.push(`${name} resolves to ${found.join(", ")}, which is not this machine.`);
   }
   return warnings;
 }
@@ -65,15 +67,17 @@ async function main(command?: string, argument?: string): Promise<void> {
     case "config":
       process.stdout.write(JSON.stringify(loadConfig(), null, 2) + "\n");
       return;
-    case "config-with":
+    case "check": {
+      const config = argument ? checked(withNetworkHost(argument)) : loadConfig();
+      const files = certificateFiles(config);
+      if (files) checkCertificateFiles(files);
+      process.stdout.write(JSON.stringify(config, null, 2) + "\n");
+      return;
+    }
     case "set-network": {
-      if (!argument) throw new Error(`${command} needs a host name`);
+      if (!argument) throw new Error("set-network needs a host name");
       const text = withNetworkHost(argument);
-      const config = checked(text);
-      if (command === "config-with") {
-        process.stdout.write(JSON.stringify(config, null, 2) + "\n");
-        return;
-      }
+      checked(text);
       mkdirSync(dirname(configFile), { recursive: true });
       writeFileSync(configFile, text);
       return;
@@ -95,7 +99,7 @@ async function main(command?: string, argument?: string): Promise<void> {
       return;
     }
     default:
-      throw new Error("usage: install-helper config|config-with HOST|set-network HOST|caddyfile|names|certificate");
+      throw new Error("usage: install-helper config|check [HOST]|set-network HOST|caddyfile|names|certificate");
   }
 }
 

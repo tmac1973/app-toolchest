@@ -2,6 +2,7 @@ import express from "express";
 import { mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { addressesOf } from "../addresses.js";
 import type { Config } from "../config.js";
+import { useClientIp } from "../http/client-ip.js";
 import type { OAuthProvider } from "./provider.js";
 
 /** Paths the SDK's Express auth router serves; everything else goes to Hono. */
@@ -19,8 +20,12 @@ export function isOAuthPath(pathname: string): boolean {
 export function createOAuthApp(provider: OAuthProvider, config: Config): express.Express {
   const { base, mcp } = addressesOf(config);
   const app = express();
-  // Behind the host Caddy every request comes from loopback with X-Forwarded-For.
+  // The SDK limits requests by address, which must be the client's and not the host Caddy's.
   app.set("trust proxy", "loopback");
+  app.use((req, _res, next) => {
+    useClientIp(req);
+    next();
+  });
   app.disable("x-powered-by");
   app.use(
     mcpAuthRouter({

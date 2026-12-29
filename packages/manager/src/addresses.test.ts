@@ -145,11 +145,13 @@ describe("addressesOf", () => {
     expect(a.managerHosts).toEqual(env.TC_LAN_HOST ? [env.TC_LAN_HOST] : []);
   });
 
-  it("says where to get the certificate, in network mode only", () => {
+  it("says where to get the certificate, if Caddy has its own authority", () => {
     const at = (env: Record<string, string>) => addressesOf(loadConfig({ env, configFile: "/nonexistent.toml" })).certificate;
     expect(at({})).toBeNull();
     expect(at({ TC_NETWORK_HOST: "box.lan" })).toBe("http://box.lan:8080/ca.crt");
     expect(at({ TC_NETWORK_HOST: "box.lan", TC_CADDY_PORT: "80" })).toBe("http://box.lan/ca.crt");
+    expect(at({ TC_NETWORK_HOST: "box.lan", TC_TLS: "files", TC_TLS_CERT: "/c", TC_TLS_KEY: "/k" })).toBeNull();
+    expect(at({ TC_NETWORK_HOST: "box.lan", TC_TLS: "proxy", TC_TRUSTED_PROXIES: "10.0.0.2" })).toBeNull();
   });
 
   it("is the only place that builds addresses from the config", () => {

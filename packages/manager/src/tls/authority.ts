@@ -21,9 +21,9 @@ export interface Authority {
   expires: Date;
 }
 
-/** The authority's certificate, or null if network mode is off or Caddy has not made it yet. */
-export function readAuthority(config: Pick<Config, "dataDir" | "networkHost">): Authority | null {
-  if (!config.networkHost) return null;
+/** The authority's certificate, or null if Caddy has not made one yet or its certificates come from elsewhere. */
+export function readAuthority(config: Pick<Config, "dataDir" | "networkHost" | "tls">): Authority | null {
+  if (!config.networkHost || config.tls !== "internal") return null;
   let file: string;
   try {
     file = readFileSync(join(authorityDir(config), "root.crt"), "utf8");

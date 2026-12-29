@@ -61,6 +61,16 @@ afterEach(() => new Promise<void>((r) => fake.server.close(() => r())));
 const cfg = (extra: Record<string, string> = {}) =>
   loadConfig({ env: { TC_CADDY_ADMIN: admin, ...extra }, home: "/h", configFile: "/nonexistent.toml" });
 
+const proxiesTo = (dial: string) => [
+  {
+    handler: "reverse_proxy",
+    headers: { request: { set: { "X-Toolchest-Client-IP": ["{http.vars.client_ip}"] } } },
+    upstreams: [{ dial }],
+  },
+];
+const files = { TC_NETWORK_HOST: "box.lan", TC_TLS: "files", TC_TLS_CERT: "/etc/tls/my box.crt", TC_TLS_KEY: "/etc/tls/box.key" };
+const proxy = { TC_NETWORK_HOST: "box.lan", TC_TLS: "proxy", TC_TRUSTED_PROXIES: "10.0.0.2,fd00::/8" };
+
 describe("CaddyAdmin", () => {
   it("inserts app routes first, with the expected JSON", async () => {
     const caddy = new CaddyAdmin(cfg());
@@ -69,13 +79,13 @@ describe("CaddyAdmin", () => {
       {
         "@id": "tc-game-preview",
         match: [{ host: ["game-preview.localhost"] }],
-        handle: [{ handler: "reverse_proxy", upstreams: [{ dial: "127.0.0.1:41000" }] }],
+        handle: proxiesTo("127.0.0.1:41000"),
         terminal: true,
       },
       {
         "@id": "tc-game-live",
         match: [{ host: ["game.localhost"] }],
-        handle: [{ handler: "reverse_proxy", upstreams: [{ dial: "127.0.0.1:41001" }] }],
+        handle: proxiesTo("127.0.0.1:41001"),
         terminal: true,
       },
     ]);
@@ -158,6 +168,14 @@ describe("CaddyAdmin", () => {
     }
   });
 
+  it("matches only the proxy's requests when there is one", () => {
+    const routes = new CaddyAdmin(cfg(proxy)).appRoutes({ name: "game", previewPort: 1, livePort: 2 });
+    expect(routes.map((r) => r.match)).toEqual([
+      [{ host: ["game.box.lan"], remote_ip: { ranges: ["10.0.0.2", "fd00::/8"] } }],
+      [{ host: ["game-preview.box.lan"], remote_ip: { ranges: ["10.0.0.2", "fd00::/8"] } }],
+    ]);
+  });
+
   it("explains how to start Caddy when the admin API is down", async () => {
     const caddy = new CaddyAdmin(cfg({ TC_CADDY_ADMIN: "http://127.0.0.1:1" }));
     await expect(caddy.routeIds()).rejects.toThrow(/caddy run --config deploy\/Caddyfile.host/);
@@ -188,7 +206,7 @@ describe("renderHostCaddyfile", () => {
   it("in network mode listens everywhere, signs for the host and never proxies plain HTTP", () => {
     const text = renderHostCaddyfile(cfg({ TC_NETWORK_HOST: "box.lan", TC_DATA_DIR: "/srv/tc data" }));
     expect(text).not.toContain("default_bind");
-    expect(text).toContain("box.lan:8443, *.box.lan:8443 {\n\ttls {\n\t\tissuer internal");
+    expect(text).toContain("https://box.lan:8443, https://*.box.lan:8443 {\n\ttls {\n\t\tissuer internal");
     expect(text).toContain('storage file_system "/srv/tc data/caddy/data/caddy"');
     expect(text).toContain("skip_install_trust");
     const http = text.slice(text.indexOf("http://:8080 {"));
@@ -196,5 +214,20 @@ describe("renderHostCaddyfile", () => {
     expect(http).toContain("redir @localhost https://box.lan:8443{uri} 307");
     const standard = renderHostCaddyfile(cfg({ TC_NETWORK_HOST: "box.lan", TC_HTTPS_PORT: "443" }));
     expect(standard).toContain("redir @localhost https://box.lan{uri} 307");
+  });
+
+  it("uses the owner's certificate files, and hands out no certificate of its own", () => {
+    const text = renderHostCaddyfile(cfg(files));
+    expect(text).toContain('tls "/etc/tls/my box.crt" "/etc/tls/box.key"');
+    expect(text).toContain("auto_https off");
+    expect(text).toContain("redir @localhost https://box.lan:8443{uri} 307");
+    expect(text).not.toMatch(/ca\.crt|issuer|pki/);
+  });
+
+  it("serves plain HTTP behind a proxy, and only to the proxy", () => {
+    const text = renderHostCaddyfile(cfg(proxy));
+    expect(text).toContain("trusted_proxies static 10.0.0.2 fd00::/8\n\t\ttrusted_proxies_strict");
+    expect(text).toContain("@stranger not remote_ip 10.0.0.2 fd00::/8");
+    expect(text).not.toMatch(/https_port|ca\.crt|tls/);
   });
 });

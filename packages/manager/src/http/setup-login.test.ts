@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../db/index.js";
+import { CLIENT_IP_HEADER } from "./client-ip.js";
 import { makeDeps as makeTestDeps } from "../testing/stack.test-helper.js";
 import { auditLog } from "../db/schema.js";
 import type { Deps } from "./context.js";
@@ -41,7 +42,7 @@ class TestClient {
 
   private async send(path: string, init: RequestInit): Promise<Response> {
     const headers = new Headers(init.headers);
-    headers.set("x-forwarded-for", this.ip);
+    headers.set(CLIENT_IP_HEADER, this.ip);
     if (this.cookies.size > 0) {
       headers.set("cookie", [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "));
     }

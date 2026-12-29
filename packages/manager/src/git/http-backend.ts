@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { PassThrough, Readable } from "node:stream";
+import { PassThrough, Readable, type Writable } from "node:stream";
 import { Hono } from "hono";
 import type { AppEnv } from "../http/context.js";
 import { gitAuthorized } from "./auth.js";
@@ -26,7 +26,33 @@ interface CgiResponse {
   body: Readable;
 }
 
-/** Spawn `git http-backend` and parse its CGI response headers; the body streams. */
+/**
+ * Give git the request's body. Resolves when it has all of it, or wants no
+ * more. If the client goes away, git gets a cut-off request and changes nothing.
+ */
+function feed(input: Readable, stdin: Writable): Promise<void> {
+  return new Promise((resolve) => {
+    input.once("end", resolve);
+    input.once("error", () => {
+      stdin.destroy();
+      resolve();
+    });
+    // git may stop reading early, e.g. on a protocol error; the response says why.
+    stdin.on("error", () => {});
+    stdin.once("close", () => {
+      input.resume();
+      resolve();
+    });
+    input.pipe(stdin);
+  });
+}
+
+/**
+ * Spawn `git http-backend` and parse its CGI response headers; the body streams.
+ * git sends the headers before it has read the request. They are held back
+ * until it has: a proxy such as our Caddy takes an early answer as the final
+ * one and cuts off the rest of a large push.
+ */
 function runHttpBackend(
   env: NodeJS.ProcessEnv,
   input: ReadableStream<Uint8Array> | null,
@@ -37,11 +63,7 @@ function runHttpBackend(
   child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
   child.on("close", (code) => onExit(code, stderr));
 
-  if (input) Readable.fromWeb(input as import("node:stream/web").ReadableStream).pipe(child.stdin);
-  else child.stdin.end();
-  child.stdin.on("error", () => {
-    // git may close stdin early (e.g. on an auth or protocol error); the response says why.
-  });
+  const received = feed(input ? Readable.fromWeb(input as import("node:stream/web").ReadableStream) : Readable.from([]), child.stdin);
 
   return new Promise((resolve, reject) => {
     let buf = Buffer.alloc(0);
@@ -71,7 +93,7 @@ function runHttpBackend(
       const body = new PassThrough();
       body.write(buf.subarray(end + sepLen));
       child.stdout.pipe(body);
-      resolve({ status, headers, body });
+      void received.then(() => resolve({ status, headers, body }));
     };
     child.stdout.on("data", onData);
     child.on("error", (err) => {

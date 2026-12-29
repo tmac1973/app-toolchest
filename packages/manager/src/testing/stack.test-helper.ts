@@ -26,6 +26,7 @@ import { createApp, startServer } from "../http/server.js";
 import { CaddyAdmin } from "../routing/caddy.js";
 import { renderHostCaddyfile } from "../routing/caddyfile.js";
 import { createRuntime } from "../runtime/index.js";
+import { watchCertificate } from "../tls/watch.js";
 import { TemplateRegistry } from "../templates/registry.js";
 
 /** This file's number among the test files that run right now, from 1. */
@@ -90,6 +91,7 @@ export function makeDeps(env: Record<string, string> = {}, templates = new Templ
   return {
     browser: new BrowserPool({ idleMs: 5_000, args: () => chromiumArgs(config) }),
     browserSessions: new SessionStore(),
+    certificate: watchCertificate(config, caddy),
     config,
     db,
     secretKey,

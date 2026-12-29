@@ -16,16 +16,20 @@ After changing the file, run `scripts/install.sh` again. It re-reads the config,
 | `listen` | `TC_LISTEN` | `127.0.0.1:7700` | Where the manager listens. Caddy proxies to it, so keep it on loopback. |
 | `publicUrl` | `TC_PUBLIC_URL` | `http://localhost:8080` | The URL you open in a browser. It is also the OAuth issuer that MCP clients use, and the origin the web terminal accepts. |
 | `appDomain` | `TC_APP_DOMAIN` | `localhost` | Apps are served at `<app>.<appDomain>` and `<app>-preview.<appDomain>`. |
-| `caddyPort` | `TC_CADDY_PORT` | `8080` | The HTTP port of the host Caddy, for the manager and every app. In network mode it only hands out the certificate and redirects to HTTPS. |
+| `caddyPort` | `TC_CADDY_PORT` | `8080` | The HTTP port of the host Caddy, for the manager and every app. In network mode it only hands out the certificate and redirects to HTTPS, or takes the requests from your proxy. |
 | `caddyAdmin` | `TC_CADDY_ADMIN` | `http://127.0.0.1:2019` | The host Caddy's admin API. The manager adds and removes app routes through it. It must be on this machine (`localhost`, `127.x.x.x` or `[::1]`), because that API has no login. |
 | `portRange` | `TC_PORT_RANGE` | `41000-41999` | Host ports for app containers, three per app (preview, live, agent), all bound to `127.0.0.1`. |
 | `networkHost` | `TC_NETWORK_HOST` | not set | A DNS name for this machine. Setting it turns on [network mode](./lan-access): Caddy listens on all interfaces and serves everything over HTTPS under this name. It decides `publicUrl` and `appDomain`, so those two can't be set beside it. |
-| `httpsPort` | `TC_HTTPS_PORT` | `8443` | The HTTPS port in network mode. With `443`, addresses have no port, but the system has to [allow it](./lan-access#using-port-443). |
+| `httpsPort` | `TC_HTTPS_PORT` | `8443` | The HTTPS port in network mode. With `tls = "proxy"` it is the proxy's port, `443` unless you set it. With `443`, addresses have no port, but the system has to [allow it](./lan-access#using-port-443). |
+| `tls` | `TC_TLS` | `internal` | Where the certificate comes from in network mode: `internal` (Caddy's own authority), `files` ([a certificate you have](./lan-access#using-your-own-certificate)) or `proxy` ([a reverse proxy in front](./lan-access#behind-your-own-proxy)). |
+| `tlsCert` | `TC_TLS_CERT` | not set | With `files`: the certificate in PEM format, followed by its chain. |
+| `tlsKey` | `TC_TLS_KEY` | not set | With `files`: the certificate's private key, without a password. |
+| `trustedProxies` | `TC_TRUSTED_PROXIES` | not set | With `proxy`: the addresses or networks your proxy connects from, such as `["192.168.1.5"]`. Everyone else is refused. The environment variable takes them separated by commas. |
 | `lanHost` | `TC_LAN_HOST` | not set | The older way to reach App Toolchest from other devices, over plain HTTP. Use `networkHost` instead. See [LAN access](./lan-access#the-older-way-plain-http). |
 | `podmanSocket` | `TC_PODMAN_SOCKET` | `$XDG_RUNTIME_DIR/podman/podman.sock` | The rootless Podman API socket. The installer turns on `podman.socket`, which creates it. |
 | `allowExec` | `TC_ALLOW_EXEC` | `true` | Whether there is shell access to app containers. `false` removes the `app_exec` tool and the web terminal. Clients still run code by pushing it: see the [trust model](./trust-model#switching-off-shell-access). The environment variable takes `true`, `false`, `1` or `0`. |
 
-`~` at the start of `dataDir` and `podmanSocket` means your home directory.
+`~` at the start of `dataDir`, `podmanSocket`, `tlsCert` and `tlsKey` means your home directory.
 
 ## Example
 
