@@ -1,6 +1,6 @@
 import type { Config } from "./config.js";
 
-type AddressConfig = Pick<Config, "publicUrl" | "appDomain" | "caddyPort" | "lanHost">;
+type AddressConfig = Pick<Config, "publicUrl" | "appDomain" | "caddyPort" | "lanHost" | "networkHost" | "httpsPort">;
 
 /** An app's live and preview, as URLs or as lists of hostnames. */
 export interface Sites<T> {
@@ -23,6 +23,8 @@ export interface Addresses {
   resourceMetadata: string;
   /** The port browsers use for app sites, where Vite's live reload connects. */
   browserPort: number;
+  /** Where the authority's certificate can be fetched before it is trusted. Null without network mode. */
+  certificate: string | null;
   /** An app's URLs, as shown to people and agents. */
   app(name: string): Sites<string>;
   /** Every hostname that leads to an app. */
@@ -36,8 +38,10 @@ export interface Addresses {
  * from the config; `addresses.test.ts` checks that.
  */
 export function addressesOf(config: AddressConfig): Addresses {
-  const { publicUrl: base, appDomain, lanHost, caddyPort } = config;
-  const port = caddyPort === 80 ? "" : `:${caddyPort}`;
+  const { publicUrl: base, appDomain, lanHost, networkHost } = config;
+  const browserPort = networkHost ? config.httpsPort : config.caddyPort;
+  const scheme = networkHost ? "https" : "http";
+  const port = browserPort === (networkHost ? 443 : 80) ? "" : `:${browserPort}`;
   const appDomains = lanHost ? [appDomain, lanHost] : [appDomain];
   const sites = (name: string, domain: string): Sites<string> => ({
     live: `${name}.${domain}`,
@@ -50,10 +54,11 @@ export function addressesOf(config: AddressConfig): Addresses {
     managerHosts: lanHost ? [lanHost] : [],
     mcp: new URL(`${base}/mcp`).href,
     resourceMetadata: `${base}/.well-known/oauth-protected-resource/mcp`,
-    browserPort: caddyPort,
+    browserPort,
+    certificate: networkHost ? `http://${networkHost}${config.caddyPort === 80 ? "" : `:${config.caddyPort}`}/ca.crt` : null,
     app: (name) => {
       const hosts = sites(name, appDomain);
-      return { live: `http://${hosts.live}${port}`, preview: `http://${hosts.preview}${port}` };
+      return { live: `${scheme}://${hosts.live}${port}`, preview: `${scheme}://${hosts.preview}${port}` };
     },
     appHosts: (name) => {
       const all = appDomains.map((domain) => sites(name, domain));

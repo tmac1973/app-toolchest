@@ -15,8 +15,9 @@ import { compareVersions, ensureImage, type Template, type TemplateRegistry } fr
 import { AgentClient } from "./agent-client.js";
 import { aborted, JobFailure, NO_JOB, type JobContext } from "../jobs/types.js";
 import { AppLocks } from "./locks.js";
-import { appPaths, containerName, exportsDir, oldContainerName } from "./paths.js";
+import { appPaths, containerName, exportsDir, movedContainerName, oldContainerName } from "./paths.js";
 import { allocatePorts } from "./ports.js";
+import { PUBLIC_PORT_ENV, PublicPort } from "./public-port.js";
 import { openTerminal, type Terminal } from "./terminal.js";
 
 export const DEFAULT_TEMPLATE = "web-pocketbase";
@@ -52,6 +53,8 @@ export interface AppView {
 }
 
 export interface AppServiceDeps {
+  /** Tests stop here to act out a manager that dies while it changes an app's public port. */
+  moveReached?: (point: "renamed" | "created") => Promise<void>;
   config: Config;
   db: Db;
   secretKey: SecretKey;
@@ -81,7 +84,13 @@ export class AppService {
   /** Serialises port allocation with the insert that claims the ports. */
   private readonly allocation = new AppLocks();
 
-  constructor(private readonly d: AppServiceDeps) {}
+  private readonly publicPort: PublicPort;
+  /** Apps whose container is being changed for another public port. Nothing else may touch those. */
+  private readonly moving = new Set<string>();
+
+  constructor(private readonly d: AppServiceDeps) {
+    this.publicPort = new PublicPort(d.runtime, addressesOf(d.config).browserPort, d.moveReached);
+  }
 
   list(): AppView[] {
     return this.d.db.select().from(apps).orderBy(apps.name).all().map((r) => this.view(r));
@@ -212,17 +221,18 @@ export class AppService {
   async start(name: string, actor: string): Promise<AppView> {
     const row = this.mustRow(name);
     if (isBusy(row.status)) throw notRunning(name, row.status);
+    this.refuseWhileMoving(name);
     if (row.status === "error" && (await this.d.runtime.inspect(oldContainerName(name)))) {
       throw new AppError(409, `An upgrade of "${name}" still has to be undone. Restart App Toolchest to try that again.`);
     }
     try {
+      await this.publicPort.putBack(name);
       if (!(await this.d.runtime.inspect(containerName(name)))) {
         throw new AppError(409, `The container for "${name}" is missing. Delete the app and create it again.`);
       }
       // It may still run, and report the failure that a push has fixed since.
       if (row.status === "error") await this.d.runtime.stop(containerName(name), 15);
-      await this.d.runtime.start(containerName(name));
-      await this.waitHealthy(name);
+      await this.startOnPublicPort(name);
       await this.d.caddy.upsertAppRoutes(this.routed(row));
       this.setStatus(name, "running", null);
       await this.resync(name);
@@ -234,9 +244,53 @@ export class AppService {
     return this.view(this.mustRow(name));
   }
 
+  /** Start the container until the app serves, first making it again if browsers use another port now. */
+  private async startOnPublicPort(name: string): Promise<void> {
+    const startUp = async () => {
+      await this.d.runtime.start(containerName(name));
+      await this.waitHealthy(name);
+    };
+    this.moving.add(name);
+    try {
+      if (await this.publicPort.replace(name)) return await this.finishMove(name, startUp);
+    } finally {
+      this.moving.delete(name);
+    }
+    // An ordinary start, which may be stopped while it waits.
+    await startUp();
+  }
+
+  private async finishMove(name: string, startUp: () => Promise<void>): Promise<void> {
+    try {
+      await startUp();
+    } catch (err) {
+      console.warn(`[manager] ${name} did not start in a container for the new public port; using the old one: ${(err as Error).message}`);
+      if (!(await this.publicPort.putBack(name))) throw err;
+      return startUp();
+    }
+    await this.publicPort.keep(name).catch((err: unknown) => {
+      console.warn(`[manager] could not remove the old container of ${name}; the next start will: ${(err as Error).message}`);
+    });
+  }
+
+  private refuseWhileMoving(name: string): void {
+    if (this.moving.has(name)) throw new AppError(409, `App "${name}" is starting. Try again in a minute.`);
+  }
+
+  /** Undo a change of public port that a stopped manager left half done. Returns whether there was one. */
+  undoInterruptedMove(name: string): Promise<boolean> {
+    return this.publicPort.putBack(name);
+  }
+
+  /** Whether a running app needs a restart to get a container for the port browsers use now. */
+  async needsMove(name: string): Promise<boolean> {
+    return this.row(name)?.status === "running" && (await this.publicPort.outdated(name));
+  }
+
   async stop(name: string, actor: string): Promise<AppView> {
     const row = this.mustRow(name);
     if (isBusy(row.status)) throw notRunning(name, row.status);
+    this.refuseWhileMoving(name);
     await this.d.runtime.stop(containerName(name), 15);
     this.setStatus(name, "stopped", null);
     audit(this.d.db, actor, "app.stop", name);
@@ -316,6 +370,7 @@ export class AppService {
     if (status === "creating" || status === "upgrading") {
       throw new AppError(409, `App "${name}" is ${status}; cancel that or wait for it to finish.`);
     }
+    this.refuseWhileMoving(name);
     this.setStatus(name, "deleting", null);
     await this.removeAll(name);
     audit(this.d.db, actor, "app.delete", name);
@@ -324,6 +379,7 @@ export class AppService {
   private async removeAll(name: string): Promise<void> {
     await this.d.runtime.remove(containerName(name));
     await this.d.runtime.remove(oldContainerName(name));
+    await this.d.runtime.remove(movedContainerName(name));
     await this.d.caddy.removeAppRoutes(name).catch((err: unknown) => {
       // Routes to a deleted app only 502; do not block deletion on Caddy being down.
       console.warn(`[manager] could not remove routes for ${name}: ${(err as Error).message}`);
@@ -457,7 +513,7 @@ export class AppService {
               TC_PB_SUPERUSER_PASSWORD: open(this.d.secretKey, row.pbSuperuserPasswordEnc),
             }
           : {}),
-        TC_PUBLIC_PORT: String(addressesOf(this.d.config).browserPort),
+        [PUBLIC_PORT_ENV]: String(addressesOf(this.d.config).browserPort),
       },
       binds: mountsOf(template).map((m) => ({ hostPath: paths[m], containerPath: template.mounts[m]! })),
       ports: [

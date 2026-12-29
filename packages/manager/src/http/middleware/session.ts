@@ -18,8 +18,17 @@ function secureCookies(c: Context<AppEnv>): boolean {
   return addressesOf(c.var.deps.config).secure;
 }
 
+/**
+ * Over HTTPS the names start with `__Host-`. Browsers then refuse such a cookie
+ * from any other host, so an app's site, which shares our parent domain, can't
+ * plant one over ours.
+ */
+function cookieName(c: Context<AppEnv>, name: string): string {
+  return secureCookies(c) ? `__Host-${name}` : name;
+}
+
 export function setSessionCookie(c: Context<AppEnv>, session: CreatedSession): void {
-  setCookie(c, SESSION_COOKIE, session.id, {
+  setCookie(c, cookieName(c, SESSION_COOKIE), session.id, {
     httpOnly: true,
     sameSite: "Lax",
     secure: secureCookies(c),
@@ -29,12 +38,12 @@ export function setSessionCookie(c: Context<AppEnv>, session: CreatedSession): v
 }
 
 export function clearSessionCookie(c: Context<AppEnv>): void {
-  deleteCookie(c, SESSION_COOKIE, { path: "/", secure: secureCookies(c) });
+  deleteCookie(c, cookieName(c, SESSION_COOKIE), { path: "/", secure: secureCookies(c) });
 }
 
 /** Load the session from its cookie into `c.var.session`. */
 export const sessionMiddleware = createMiddleware<AppEnv>(async (c, next) => {
-  const id = getCookie(c, SESSION_COOKIE);
+  const id = getCookie(c, cookieName(c, SESSION_COOKIE));
   const session = id ? lookupSession(c.var.deps.db, id) : null;
   if (id && !session) clearSessionCookie(c);
   c.set("session", session);
@@ -54,10 +63,10 @@ export const csrfMiddleware = createMiddleware<AppEnv>(async (c, next) => {
 
   let token = c.var.session?.csrfToken;
   if (!token) {
-    token = getCookie(c, ANON_CSRF_COOKIE);
+    token = getCookie(c, cookieName(c, ANON_CSRF_COOKIE));
     if (!token) {
       token = randomToken(24);
-      setCookie(c, ANON_CSRF_COOKIE, token, {
+      setCookie(c, cookieName(c, ANON_CSRF_COOKIE), token, {
         httpOnly: true,
         sameSite: "Strict",
         secure: secureCookies(c),

@@ -31,6 +31,11 @@ export function containerName(name: string): string {
   return `tc-app-${name}`;
 }
 
+/** Where an app's container waits while one for another public port takes its place. */
+export function movedContainerName(name: string): string {
+  return `tc-moved-${name}`;
+}
+
 /** Where an app's previous container waits during an upgrade. App containers are always `tc-app-…`, so no app's name can collide. */
 export function oldContainerName(name: string): string {
   return `tc-old-${name}`;

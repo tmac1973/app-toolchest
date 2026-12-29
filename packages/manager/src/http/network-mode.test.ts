@@ -1,0 +1,82 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createSession } from "../auth/session.js";
+import { makeDeps } from "../testing/stack.test-helper.js";
+import { authorityDir } from "../tls/authority.js";
+import { createAdmin } from "./admin.js";
+import { createApp } from "./server.js";
+
+let root: string;
+beforeAll(() => {
+  root = mkdtempSync(join(tmpdir(), "tc-net-"));
+});
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const deps = (env: Record<string, string> = {}) => makeDeps({ TC_DATA_DIR: join(root, "data"), ...env });
+const network = () => deps({ TC_NETWORK_HOST: "box.lan" });
+
+describe("headers and cookies", () => {
+  it.each([["localhost", {}], ["network", { TC_NETWORK_HOST: "box.lan" }]])("sends no HSTS in %s mode", async (_mode, env) => {
+    const app = createApp(deps(env));
+    for (const path of ["/", "/setup", "/healthz", "/api/info", "/apps/x/terminal"]) {
+      expect((await app.request(path)).headers.has("strict-transport-security"), path).toBe(false);
+    }
+  });
+
+  it("uses host-only cookies in network mode, so an app's site can't replace the session", async () => {
+    const d = network();
+    createAdmin(d.db, "owner", "a-long-enough-password");
+    const app = createApp(d);
+    const { id } = createSession(d.db);
+    const status = async (cookie: string) => (await app.request("/", { headers: { cookie } })).status;
+    expect(await status(`__Host-tc_session=${id}`)).toBe(200);
+    // What an app could set for the whole domain.
+    expect(await status(`tc_session=planted; __Host-tc_session=${id}`)).toBe(200);
+    expect(await status(`tc_session=${id}`)).toBe(302);
+    const [cookie] = (await app.request("/login")).headers.getSetCookie();
+    expect(cookie).toMatch(/^__Host-tc_csrf=.*Secure/);
+    expect(cookie).toContain("Path=/");
+    expect(cookie).not.toContain("Domain");
+  });
+
+  it("keeps the plain names on localhost", async () => {
+    const [cookie] = (await createApp(deps()).request("/setup")).headers.getSetCookie();
+    expect(cookie).toMatch(/^tc_csrf=/);
+    expect(cookie).not.toContain("Secure");
+  });
+});
+
+describe("the certificate page", () => {
+  it("is not there without network mode, or before Caddy made the authority", async () => {
+    for (const d of [deps(), network()]) {
+      expect((await createApp(d).request("/certificate")).status).toBe(404);
+      expect((await createApp(d).request("/ca.crt")).status).toBe(404);
+    }
+  });
+
+  it("shows the fingerprint and hands out only the certificate, without a login", async () => {
+    const d = network();
+    const dir = authorityDir(d.config);
+    mkdirSync(dir, { recursive: true });
+    const key = join(dir, "root.key");
+    const crt = join(dir, "root.crt");
+    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-keyout", key, "-out", crt, "-subj", "/CN=Test CA", "-days", "30"], { stdio: "ignore" });
+    const fingerprint = execFileSync("openssl", ["x509", "-in", crt, "-noout", "-fingerprint", "-sha256"]).toString().trim().split("=")[1]!;
+    // Even if somebody put the key into the same file.
+    writeFileSync(crt, execFileSync("cat", [crt, key]));
+    const app = createApp(d);
+    const page = await (await app.request("/certificate")).text();
+    expect(page.replace(/\s/g, "")).toContain(fingerprint);
+    expect(page).toContain("http://box.lan:8080/ca.crt");
+    const file = await app.request("/ca.crt");
+    expect(file.headers.get("content-type")).toBe("application/x-x509-ca-cert");
+    const pem = await file.text();
+    expect(pem).toMatch(/^-----BEGIN CERTIFICATE-----/);
+    expect(pem).not.toContain("PRIVATE KEY");
+    createAdmin(d.db, "owner", "a-long-enough-password");
+    expect(await (await app.request("/login")).text()).toContain('href="/certificate"');
+  });
+});

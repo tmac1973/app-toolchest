@@ -1,6 +1,6 @@
 # Trust model
 
-App Toolchest lets a coding agent build and run software on your machine. This page says what stands between that agent and the rest of your system, and where the protection ends. It's worth reading before you connect a client you don't fully trust or turn on LAN access.
+App Toolchest lets a coding agent build and run software on your machine. This page says what stands between that agent and the rest of your system, and where the protection ends. It's worth reading before you connect a client you don't fully trust or turn on network mode.
 
 The short version: **anything you grant to an MCP client, you grant to whatever code that client chooses to run.** The container keeps that code away from your files, but it isn't a strong security boundary, and it doesn't restrict the network.
 
@@ -44,19 +44,28 @@ Each app runs in its own rootless Podman container:
 And what it doesn't protect:
 
 - **The kernel is shared.** A kernel or Podman vulnerability could let code out, and it would then have your user's access to your files. For code you consider hostile, use a virtual machine or a separate computer.
-- **The network is open.** Apps can reach the internet and other devices on your local network. With Podman's default networking they can't reach services that listen only on the host's loopback address, which includes the manager and Caddy's admin API. In LAN mode Caddy listens on all interfaces, so apps can reach it like any other device can.
+- **The network is open.** Apps can reach the internet and other devices on your local network. With Podman's default networking they can't reach services that listen only on the host's loopback address, which includes the manager and Caddy's admin API. In network mode Caddy listens on all interfaces, so apps can reach it like any other device can.
 - **Disk space isn't limited.** An app can fill the disk its data directory is on.
 - **Preview and live share one container.** They have separate data, so a bad migration or a test account on preview doesn't reach live. That guards against mistakes, not against code that is out to do harm: a script you've only pushed can still open the live data's files. In apps on a `web-pocketbase` version before 2.0.0, preview and live also share the database.
 
 ## On the network
 
-Out of the box, only the machine itself can connect. [LAN access](./lan-access) changes that, over plain HTTP:
+Out of the box, only the machine itself can connect. [Network mode](./lan-access) opens App Toolchest to your network over HTTPS, so nobody can read the traffic on the way. These things you should still know:
 
-- Anyone who can watch the traffic can read it, including the admin password when you log in and the session cookie afterwards.
 - Preview and live sites have no login of their own, and neither the preview's dev server nor its source code is private.
 - PocketBase's admin page (`/_/`) is reachable on both addresses of every app. It asks for the superuser login, which App Toolchest generates at random for each app.
 
-Use it only on a network where you trust every device, and don't expose it to the internet.
+- A coding agent can connect from any device that reaches the server, once you approve it on the consent page.
+
+Use it only on a network where you trust the other devices, and don't expose it to the internet.
+
+The older `lanHost` setting does the same over plain HTTP. There, anyone who can watch the traffic can also read the admin password when you log in, and the session cookie afterwards.
+
+### The certificate authority
+
+In network mode Caddy signs certificates with its own authority. A device that trusts it accepts any certificate the authority signs, for any website, not only for App Toolchest. Whoever gets the authority's private key could therefore pose as other sites to your devices. The key is in the data directory, under `caddy/data`, readable only by your user. It never leaves the server: the HTTP port and the certificate page hand out the public certificate alone.
+
+If the key may have leaked, stop both units, delete `<dataDir>/caddy/data`, run the installer again, and remove the old certificate from your devices.
 
 Caddy's admin API has no login at all. App Toolchest therefore refuses to start if `caddyAdmin` points at anything but this machine.
 
@@ -69,6 +78,7 @@ Everything is in the data directory, `~/.local/share/app-toolchest` by default, 
 | Admin password | argon2id hash |
 | Login sessions, OAuth tokens, git tokens | SHA-256 hashes; the token itself is shown or sent once |
 | Each app's PocketBase superuser password and agent token | encrypted in the database with the key in `secret.key` |
+| The [certificate authority](#the-certificate-authority)'s private key, in network mode | not encrypted, under `caddy/data`, readable only by your user |
 | App data and backups | not encrypted, under `apps/<app>/pb_data` (live, with backups in its `backups` folder) and `pb_data_preview`, or `data` and `data_preview` with `node-sqlite` |
 | The last [export](./export) of an app | not encrypted, in `exports/<app>/`, readable only by your user. Contains the live data if you included it. |
 

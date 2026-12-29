@@ -3,11 +3,12 @@ import { addressesOf } from "./addresses.js";
 import { BackupService } from "./apps/backups.js";
 import { ExportService } from "./apps/export.js";
 import { AppLocks } from "./apps/locks.js";
-import { reconcile } from "./apps/reconcile.js";
+import { moveToPublicPort, reconcile } from "./apps/reconcile.js";
 import { ReleaseService } from "./apps/releases.js";
 import { AppService } from "./apps/service.js";
 import { UpgradeService } from "./apps/upgrade.js";
 import { FailureLimiter } from "./auth/rate-limit.js";
+import { chromiumArgs } from "./browser/network.js";
 import { BrowserPool } from "./browser/pool.js";
 import { SessionStore } from "./browser/sessions.js";
 import { deleteExpiredSessions } from "./auth/session.js";
@@ -47,7 +48,7 @@ export async function main(): Promise<void> {
   const addresses = addressesOf(config);
   const oauth = new OAuthProvider({ db, secretKey, resourceUrl: new URL(addresses.mcp), consentPath: "/oauth/consent" });
 
-  const browser = new BrowserPool();
+  const browser = new BrowserPool({ args: () => chromiumArgs(config) });
   const deps: Deps = {
     config,
     db,
@@ -77,7 +78,8 @@ export async function main(): Promise<void> {
     .then((r) => {
       if (r.started.length) console.info(`[manager] restarted apps: ${r.started.join(", ")}`);
     })
-    .finally(finishRecovery);
+    .finally(finishRecovery)
+    .then(() => moveToPublicPort(apps, locks));
   void exports.recover(locks);
 
   const shutdown = (signal: string) => {

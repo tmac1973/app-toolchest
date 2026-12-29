@@ -3,12 +3,17 @@
 # the manager and its host Caddy. Run it as the user who will own the apps,
 # not as root. Re-running it updates an existing install in place.
 #
-#   scripts/install.sh [--name NAME] [--config FILE] [--caddy PATH] [--no-linger]
+#   scripts/install.sh [--network HOST] [--name NAME] [--config FILE]
+#                      [--caddy PATH] [--no-linger]
 #
+#   --network HOST  Serve other devices on the network too, over HTTPS, as
+#                   HOST (e.g. toolchest.home.arpa). HOST and every name
+#                   under it must resolve to this machine. Written to the
+#                   config file as networkHost, so it is needed only once.
 #   --name NAME     Unit name prefix (default app-toolchest). Lets a second,
 #                   test install run beside the main one.
 #   --config FILE   Config file (default ~/.config/app-toolchest/config.toml).
-#                   Its dataDir, ports and lanHost decide where things go.
+#                   Its dataDir, ports and host names decide where things go.
 #   --caddy PATH    Run this Caddy binary (2.7 or newer) instead of
 #                   downloading the version pinned in deploy/caddy.pin.
 #   --no-linger     Do not run `loginctl enable-linger` (units then stop
@@ -19,8 +24,10 @@ NAME=app-toolchest
 CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/app-toolchest/config.toml"
 LINGER=1
 CADDY_BIN=
+NETWORK_HOST=
 while [ $# -gt 0 ]; do
   case "$1" in
+    --network) NETWORK_HOST="${2:?--network needs a host name}"; shift 2 ;;
     --name) NAME="$2"; shift 2 ;;
     --config) CONFIG_FILE="$2"; shift 2 ;;
     --caddy) CADDY_BIN="$(realpath -m "$2")"; shift 2 ;;
@@ -39,7 +46,7 @@ export TC_CONFIG="$CONFIG_FILE"
 step() { printf '\n==> %s\n' "$*"; }
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 # Not through pnpm, which may print lines of its own (it does on GitHub Actions).
-helper() { (cd "$INSTALL_DIR/packages/manager" && node_modules/.bin/tsx --conditions=source scripts/install-helper.ts "$1"); }
+helper() { (cd "$INSTALL_DIR/packages/manager" && node_modules/.bin/tsx --conditions=source scripts/install-helper.ts "$@"); }
 
 step "Checking prerequisites"
 "$INSTALL_DIR/scripts/check-deps.sh" || exit 1
@@ -59,19 +66,36 @@ step "Installing dependencies"
 cd "$INSTALL_DIR"
 pnpm install --frozen-lockfile
 
+step "Reading config from $CONFIG_FILE"
+if [ -n "$NETWORK_HOST" ]; then
+  CONFIG_JSON="$(helper config-with "$NETWORK_HOST")" || fail "Nothing was changed."
+else
+  CONFIG_JSON="$(helper config)" || exit 1
+fi
+cfg() { node -e 'process.stdout.write(String(JSON.parse(process.argv[1])[process.argv[2]] ?? ""))' "$CONFIG_JSON" "$1"; }
+DATA_DIR="$(cfg dataDir)"
+PUBLIC_URL="$(cfg publicUrl)"
+HOST="$(cfg networkHost)"
+CADDY_PORTS=("$(cfg caddyPort)")
+[ -z "$HOST" ] || CADDY_PORTS=("$(cfg httpsPort)" "${CADDY_PORTS[@]}")
+# Caddy does not run as root, so the kernel decides whether it may use a low port.
+LOWEST_PORT="$(cat /proc/sys/net/ipv4/ip_unprivileged_port_start 2>/dev/null || echo 1024)"
+for port in "${CADDY_PORTS[@]}"; do
+  [ "$port" -ge "$LOWEST_PORT" ] || fail "Port $port is reserved for root on this machine. Nothing was changed.
+Allow ordinary users to use it, then run this script again:
+  echo net.ipv4.ip_unprivileged_port_start=$port | sudo tee /etc/sysctl.d/50-app-toolchest.conf && sudo sysctl --system
+The file keeps the setting after a reboot. It holds for every user and every port from $port up."
+done
+[ -z "$NETWORK_HOST" ] || helper set-network "$NETWORK_HOST"
+echo "data dir:   $DATA_DIR"
+echo "public URL: $PUBLIC_URL"
+
 step "Checking headless Chromium"
 "$INSTALL_DIR/scripts/check-deps.sh" --browser || exit 1
 
 step "Building"
 pnpm build
 
-step "Reading config from $CONFIG_FILE"
-CONFIG_JSON="$(helper config)"
-cfg() { node -e 'process.stdout.write(String(JSON.parse(process.argv[1])[process.argv[2]] ?? ""))' "$CONFIG_JSON" "$1"; }
-DATA_DIR="$(cfg dataDir)"
-PUBLIC_URL="$(cfg publicUrl)"
-echo "data dir:   $DATA_DIR"
-echo "public URL: $PUBLIC_URL"
 mkdir -p "$DATA_DIR/bin" "$DATA_DIR/caddy/config" "$DATA_DIR/caddy/data"
 chmod 700 "$DATA_DIR"
 
@@ -90,6 +114,9 @@ done
 
 step "Writing the Caddyfile and manager wrapper"
 NEW_CADDYFILE="$(helper caddyfile)"
+# Set only if there was an install before, so a first one says nothing about a change.
+OLD_PUBLIC_URL="$(cat "$DATA_DIR/public-url" 2>/dev/null || true)"
+if [ -z "$OLD_PUBLIC_URL" ] && [ -f "$DATA_DIR/Caddyfile" ]; then OLD_PUBLIC_URL=unknown; fi
 if [ -f "$DATA_DIR/Caddyfile" ] && [ "$(cat "$DATA_DIR/Caddyfile")" != "$NEW_CADDYFILE" ]; then
   # --resume would keep using the old autosaved config; the manager re-adds app routes on start.
   rm -f "${DATA_DIR:?}/caddy/config/caddy/autosave.json"
@@ -140,6 +167,42 @@ UNINSTALL="scripts/uninstall.sh"
 [ "$NAME" = app-toolchest ] || UNINSTALL="$UNINSTALL --name $NAME"
 [ "$CONFIG_FILE" = "$(realpath -m "${XDG_CONFIG_HOME:-$HOME/.config}/app-toolchest/config.toml")" ] ||
   UNINSTALL="$UNINSTALL --config $CONFIG_FILE"
+if [ -n "$HOST" ]; then
+  step "Checking network mode"
+  WARNINGS="$(helper names)"
+  if [ -n "$WARNINGS" ]; then
+    printf '%s\n' "$WARNINGS"
+    echo "Other devices can't open App Toolchest until your DNS sends $HOST and *.$HOST to this machine."
+    echo "How to do that: https://tmac1973.github.io/app-toolchest/lan-access"
+  else
+    echo "$HOST and the names under it lead to this machine."
+  fi
+  CERTIFICATE="$(helper certificate)" || fail "See: journalctl --user -u $NAME-caddy -n 50"
+  cat <<EOF
+
+Every device has to trust this server's certificate once.
+  Get it from: $(tail -n1 <<<"$CERTIFICATE")
+  How to:      $PUBLIC_URL/certificate
+  SHA-256:     $(head -n1 <<<"$CERTIFICATE")
+
+Open these ports in the firewall, for your own network only: ${CADDY_PORTS[*]}
+EOF
+  if command -v firewall-cmd >/dev/null 2>&1; then
+    printf '  sudo firewall-cmd --permanent%s && sudo firewall-cmd --reload\n' "$(printf ' --add-port=%s/tcp' "${CADDY_PORTS[@]}")"
+  elif command -v ufw >/dev/null 2>&1; then
+    for port in "${CADDY_PORTS[@]}"; do echo "  sudo ufw allow $port/tcp"; done
+  fi
+fi
+if [ -n "$OLD_PUBLIC_URL" ] && [ "$OLD_PUBLIC_URL" != "$PUBLIC_URL" ] && [ "$HOST$OLD_PUBLIC_URL" != unknown ]; then
+  cat <<EOF
+
+The address is now $PUBLIC_URL. Coding agents have to connect and sign in
+again, at $PUBLIC_URL/mcp. Existing git clones need the app's new address,
+which app_connect and the app's page show.
+EOF
+fi
+printf '%s\n' "$PUBLIC_URL" > "$DATA_DIR/public-url"
+
 cat <<EOF
 
 App Toolchest is running.

@@ -4,7 +4,7 @@ App Toolchest is driven by your own coding agent through MCP. The agent creates 
 
 The MCP endpoint is `http://localhost:8080/mcp` (your `publicUrl` plus `/mcp`). It speaks Streamable HTTP and is protected with OAuth 2.1, so the first time a client connects, a browser window asks you to log in to App Toolchest and approve it.
 
-For now the harness has to run on the same machine as App Toolchest. OAuth only allows plain HTTP for `localhost`, and LAN mode is HTTP.
+The harness usually runs on the same machine as App Toolchest, because OAuth allows plain HTTP only for `localhost`. In [network mode](./lan-access) the address is HTTPS, so a harness on another machine can connect too. It has to trust the server's certificate first. Node.js programs such as Claude Code have their own list: point `NODE_EXTRA_CA_CERTS` at the downloaded `ca.crt`. Git uses the system's list, or the file you name in `http.<address>.sslCAInfo`.
 
 ## Claude Code
 

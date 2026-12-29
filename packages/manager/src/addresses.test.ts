@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { addressesOf } from "./addresses.js";
 import { loadConfig } from "./config.js";
 
-// The values are what the code returned when each caller still built its own.
+// All but the last two are what the code returned when each caller still built its own.
 const CASES: [string, Record<string, string>, Record<string, unknown>][] = [
   [
     "the default config",
@@ -96,6 +96,36 @@ const CASES: [string, Record<string, string>, Record<string, unknown>][] = [
       browserPort: 8080,
     },
   ],
+  [
+    "network mode",
+    { TC_NETWORK_HOST: "box.lan" },
+    {
+      base: "https://box.lan:8443",
+      secure: true,
+      mcp: "https://box.lan:8443/mcp",
+      resourceMetadata: "https://box.lan:8443/.well-known/oauth-protected-resource/mcp",
+      git: "https://box.lan:8443/git/notes.git",
+      origins: ["https://box.lan:8443"],
+      app: { preview: "https://notes-preview.box.lan:8443", live: "https://notes.box.lan:8443" },
+      appHosts: { live: ["notes.box.lan"], preview: ["notes-preview.box.lan"] },
+      browserPort: 8443,
+    },
+  ],
+  [
+    "network mode on port 443",
+    { TC_NETWORK_HOST: "box.lan", TC_HTTPS_PORT: "443", TC_CADDY_PORT: "80" },
+    {
+      base: "https://box.lan",
+      secure: true,
+      mcp: "https://box.lan/mcp",
+      resourceMetadata: "https://box.lan/.well-known/oauth-protected-resource/mcp",
+      git: "https://box.lan/git/notes.git",
+      origins: ["https://box.lan"],
+      app: { preview: "https://notes-preview.box.lan", live: "https://notes.box.lan" },
+      appHosts: { live: ["notes.box.lan"], preview: ["notes-preview.box.lan"] },
+      browserPort: 443,
+    },
+  ],
 ];
 
 describe("addressesOf", () => {
@@ -113,6 +143,13 @@ describe("addressesOf", () => {
       browserPort: a.browserPort,
     }).toEqual(expected);
     expect(a.managerHosts).toEqual(env.TC_LAN_HOST ? [env.TC_LAN_HOST] : []);
+  });
+
+  it("says where to get the certificate, in network mode only", () => {
+    const at = (env: Record<string, string>) => addressesOf(loadConfig({ env, configFile: "/nonexistent.toml" })).certificate;
+    expect(at({})).toBeNull();
+    expect(at({ TC_NETWORK_HOST: "box.lan" })).toBe("http://box.lan:8080/ca.crt");
+    expect(at({ TC_NETWORK_HOST: "box.lan", TC_CADDY_PORT: "80" })).toBe("http://box.lan/ca.crt");
   });
 
   it("is the only place that builds addresses from the config", () => {

@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync } from "node:fs";
+import { isIP } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parse as parseToml } from "smol-toml";
@@ -38,6 +39,27 @@ const loopbackUrl = z.url().transform((u, ctx) => {
   return u.replace(/\/+$/, "");
 });
 
+/** A name this machine can have in DNS together with every name under it. */
+const networkHost = z
+  .string()
+  .transform((s) => s.trim().toLowerCase())
+  .superRefine((host, ctx) => {
+    const labels = host.split(".");
+    const problem =
+      isIP(host) || /^\d+$/.test(labels.at(-1)!)
+        ? "is an address; apps need names under it, so use a DNS name such as toolchest.home.arpa"
+        : !labels.every((l) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(l)) || host.length > 200
+          ? "is not a DNS name (letters, digits, dashes and dots, without a port or https://)"
+          : labels.length < 2
+            ? "needs a dot, e.g. toolchest.home.arpa: browsers don't trust a certificate for every name under a single word"
+            : labels.at(-1) === "localhost"
+              ? "always means the machine that looks it up; leave networkHost out to use localhost"
+              : labels.at(-1) === "local"
+                ? "ends in .local, which mDNS answers, and mDNS can't give names to the apps under it"
+                : null;
+    if (problem) ctx.addIssue({ code: "custom", message: `"${host}" ${problem}` });
+  });
+
 const configSchema = z.object({
   dataDir: z.string().min(1),
   listen: hostPort,
@@ -46,6 +68,8 @@ const configSchema = z.object({
   caddyAdmin: loopbackUrl,
   caddyPort: z.coerce.number().int().min(1).max(65535),
   portRange,
+  networkHost: networkHost.optional(),
+  httpsPort: z.coerce.number().int().min(1).max(65535),
   lanHost: z.string().min(1).optional(),
   podmanSocket: z.string().min(1),
   allowExec: flag,
@@ -62,6 +86,8 @@ export const ENV_KEYS = {
   caddyAdmin: "TC_CADDY_ADMIN",
   caddyPort: "TC_CADDY_PORT",
   portRange: "TC_PORT_RANGE",
+  networkHost: "TC_NETWORK_HOST",
+  httpsPort: "TC_HTTPS_PORT",
   lanHost: "TC_LAN_HOST",
   podmanSocket: "TC_PODMAN_SOCKET",
   allowExec: "TC_ALLOW_EXEC",
@@ -110,6 +136,7 @@ export function loadConfig(opts: LoadConfigOptions = {}): Config {
     caddyAdmin: "http://127.0.0.1:2019",
     caddyPort: 8080,
     portRange: "41000-41999",
+    httpsPort: 8443,
     podmanSocket: join(runtimeDir, "podman", "podman.sock"),
     allowExec: true,
   };
@@ -141,7 +168,21 @@ export function loadConfig(opts: LoadConfigOptions = {}): Config {
     const detail = result.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
     throw new Error(`Invalid configuration: ${detail}`);
   }
-  return result.data;
+  const config = result.data;
+  if (config.networkHost) {
+    const conflicts = (["publicUrl", "appDomain", "lanHost"] as const).filter((k) => k in fromFile || k in fromEnv);
+    if (conflicts.length > 0) {
+      throw new Error(
+        `Invalid configuration: ${conflicts.join(", ")} can't be set together with networkHost, which decides every address. Remove ${conflicts.length > 1 ? "them" : "it"} from ${configFile} or the environment (${conflicts.map((k) => ENV_KEYS[k]).join(", ")}).`,
+      );
+    }
+    if (config.httpsPort === config.caddyPort) {
+      throw new Error(`Invalid configuration: httpsPort and caddyPort are both ${config.httpsPort}; the HTTP port needs one of its own.`);
+    }
+    config.publicUrl = `https://${config.networkHost}${config.httpsPort === 443 ? "" : `:${config.httpsPort}`}`;
+    config.appDomain = config.networkHost;
+  }
+  return config;
 }
 
 /** Create the data directory (mode 0700) if it is missing. */

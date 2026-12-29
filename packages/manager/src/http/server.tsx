@@ -11,6 +11,7 @@ import type { AppEnv, Deps } from "./context.js";
 import { csrfMiddleware, sessionMiddleware } from "./middleware/session.js";
 import { appRoutes } from "./routes/apps.js";
 import { exportRoutes } from "./routes/exports.js";
+import { certificateRoutes } from "./routes/certificate.js";
 import { connectionRoutes } from "./routes/connections.js";
 import { consentRoutes } from "./routes/consent.js";
 import { infoRoutes } from "./routes/info.js";
@@ -32,9 +33,18 @@ const CSP = {
   frameAncestors: ["'none'"],
   formAction: ["'self'"],
 };
-const strictHeaders = secureHeaders({ contentSecurityPolicy: CSP });
+/**
+ * No HSTS: browsers apply it to every port of the host. It would break the HTTP
+ * port that hands out our certificate, and any other program on this machine
+ * whose certificate the browser doesn't trust.
+ */
+const strictTransportSecurity = false;
+const strictHeaders = secureHeaders({ strictTransportSecurity, contentSecurityPolicy: CSP });
 /** xterm.js sizes its DOM renderer with injected <style> elements, so the terminal page allows inline styles. */
-const terminalHeaders = secureHeaders({ contentSecurityPolicy: { ...CSP, styleSrc: ["'self'", "'unsafe-inline'"] } });
+const terminalHeaders = secureHeaders({
+  strictTransportSecurity,
+  contentSecurityPolicy: { ...CSP, styleSrc: ["'self'", "'unsafe-inline'"] },
+});
 const TERMINAL_PAGE = /^\/apps\/[^/]+\/terminal$/;
 
 /** Build the Hono app. Separate from `startServer` so tests can call `app.request()`. */
@@ -57,6 +67,8 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   app.route("/", mcpRoutes(deps));
   // Public on purpose: clients use it to recognise the server before they sign in.
   app.route("/", infoRoutes);
+  // Public as well: people need the certificate before they can trust the server.
+  app.route("/", certificateRoutes);
 
   app.use(sessionMiddleware, csrfMiddleware);
   app.route("/", setupRoutes);
