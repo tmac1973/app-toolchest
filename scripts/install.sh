@@ -38,6 +38,8 @@ export TC_CONFIG="$CONFIG_FILE"
 
 step() { printf '\n==> %s\n' "$*"; }
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+# Not through pnpm, which may print lines of its own (it does on GitHub Actions).
+helper() { (cd "$INSTALL_DIR/packages/manager" && node_modules/.bin/tsx --conditions=source scripts/install-helper.ts "$1"); }
 
 step "Checking prerequisites"
 "$INSTALL_DIR/scripts/check-deps.sh" || exit 1
@@ -64,7 +66,7 @@ step "Building"
 pnpm build
 
 step "Reading config from $CONFIG_FILE"
-CONFIG_JSON="$(pnpm -s --filter @toolchest/manager install-helper config)"
+CONFIG_JSON="$(helper config)"
 cfg() { node -e 'process.stdout.write(String(JSON.parse(process.argv[1])[process.argv[2]] ?? ""))' "$CONFIG_JSON" "$1"; }
 DATA_DIR="$(cfg dataDir)"
 PUBLIC_URL="$(cfg publicUrl)"
@@ -87,7 +89,7 @@ for template in "$INSTALL_DIR"/templates/*/; do
 done
 
 step "Writing the Caddyfile and manager wrapper"
-NEW_CADDYFILE="$(pnpm -s --filter @toolchest/manager install-helper caddyfile)"
+NEW_CADDYFILE="$(helper caddyfile)"
 if [ -f "$DATA_DIR/Caddyfile" ] && [ "$(cat "$DATA_DIR/Caddyfile")" != "$NEW_CADDYFILE" ]; then
   # --resume would keep using the old autosaved config; the manager re-adds app routes on start.
   rm -f "${DATA_DIR:?}/caddy/config/caddy/autosave.json"

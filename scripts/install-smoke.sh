@@ -68,8 +68,9 @@ step "Installing"
 INSTALLED=1
 "$INSTALL_DIR/scripts/install.sh" "${options[@]}"
 
-CONFIG_JSON="$(cd "$INSTALL_DIR" && TC_CONFIG="${CONFIG_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/app-toolchest/config.toml}" \
-  pnpm -s --filter @toolchest/manager install-helper config)"
+# Not through pnpm, which prints lines of its own on GitHub Actions.
+CONFIG_JSON="$(cd "$INSTALL_DIR/packages/manager" && TC_CONFIG="${CONFIG_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/app-toolchest/config.toml}" \
+  node_modules/.bin/tsx --conditions=source scripts/install-helper.ts config)"
 cfg() { node -e 'process.stdout.write(String(JSON.parse(process.argv[1])[process.argv[2]] ?? ""))' "$CONFIG_JSON" "$1"; }
 [ "$(cfg dataDir)" = "$DATA_DIR" ] || fail "Installed into $(cfg dataDir), not $DATA_DIR."
 PUBLIC_URL="$(cfg publicUrl)"
