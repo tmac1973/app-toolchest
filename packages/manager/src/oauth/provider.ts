@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Response } from "express";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, or } from "drizzle-orm";
 import type { OAuthRegisteredClientsStore } from "@modelcontextprotocol/sdk/server/auth/clients.js";
 import { InvalidGrantError, InvalidTargetError, InvalidTokenError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { AuthorizationParams, OAuthServerProvider } from "@modelcontextprotocol/sdk/server/auth/provider.js";
@@ -184,11 +184,24 @@ export class OAuthProvider implements OAuthServerProvider {
     });
   }
 
+  /**
+   * A client gives up one of its own tokens. Giving up the refresh token is signing out, so the client's
+   * access tokens end with it (RFC 7009 section 2.1). Giving up an access token leaves the refresh token alone.
+   */
   revokeToken(client: OAuthClientInformationFull, request: OAuthTokenRevocationRequest): Promise<void> {
+    const refresh = this.liveToken(request.token, "refresh");
+    const given = eq(oauthTokens.tokenHash, sha256(request.token));
     this.o.db
       .update(oauthTokens)
       .set({ revokedAt: new Date() })
-      .where(and(eq(oauthTokens.tokenHash, sha256(request.token)), eq(oauthTokens.clientId, client.client_id)))
+      .where(
+        and(
+          // Also what keeps a client from revoking another client's tokens.
+          eq(oauthTokens.clientId, client.client_id),
+          isNull(oauthTokens.revokedAt),
+          refresh?.clientId === client.client_id ? or(given, eq(oauthTokens.kind, "access")) : given,
+        ),
+      )
       .run();
     return Promise.resolve();
   }
