@@ -28,9 +28,12 @@ UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 TC_CONFIG="$(realpath -m "$CONFIG_FILE")"
 export TC_CONFIG
 
+# Not through pnpm, which may print lines of its own (it does on GitHub Actions).
+helper() { (cd "$INSTALL_DIR/packages/manager" && node_modules/.bin/tsx --conditions=source scripts/install-helper.ts "$1"); }
+
 DATA_DIR=""
 if [ -d "$INSTALL_DIR/node_modules" ]; then
-  DATA_DIR="$(cd "$INSTALL_DIR" && pnpm -s --filter @toolchest/manager install-helper config |
+  DATA_DIR="$(helper config |
     node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).dataDir))')"
 fi
 
