@@ -1,18 +1,11 @@
 import { Hono, type Context } from "hono";
 import type { UpgradeWebSocket, WSContext } from "hono/ws";
 import { z } from "zod";
+import { addressesOf } from "../../addresses.js";
 import { AppError, SHELL_OFF } from "../../apps/service.js";
 import type { Terminal } from "../../apps/terminal.js";
 import { audit } from "../../audit.js";
-import type { Config } from "../../config.js";
 import type { AppEnv } from "../context.js";
-
-/** Origins the manager UI is served from. A WebSocket from anywhere else is refused. */
-export function uiOrigins(config: Pick<Config, "publicUrl" | "lanHost" | "caddyPort">): string[] {
-  const origins = [new URL(config.publicUrl).origin];
-  if (config.lanHost) origins.push(new URL(`http://${config.lanHost}:${config.caddyPort}`).origin);
-  return origins;
-}
 
 /** Text frames are control messages; binary frames are keystrokes. */
 const Control = z.object({
@@ -35,7 +28,7 @@ export function terminalWsRoutes(upgradeWebSocket: UpgradeWebSocket): Hono<AppEn
     async (c, next) => {
       if (!c.var.session) return c.text("Log in first.", 401);
       const origin = c.req.header("origin");
-      if (!origin || !uiOrigins(c.var.deps.config).includes(origin)) return c.text("Origin not allowed.", 403);
+      if (!origin || !addressesOf(c.var.deps.config).origins.includes(origin)) return c.text("Origin not allowed.", 403);
       if (!c.var.deps.config.allowExec) return c.text(SHELL_OFF, 403);
       const app = c.var.deps.apps.get(c.req.param("app"));
       if (!app) return c.text("No such app.", 404);

@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { isValidAppName, type agentApi, type Backend, type MountName } from "@toolchest/shared";
 import { eq } from "drizzle-orm";
+import { addressesOf, type Sites } from "../addresses.js";
 import { audit } from "../audit.js";
 import type { Config } from "../config.js";
 import { open, randomPassword, randomToken, seal, sha256, type SecretKey } from "../crypto.js";
@@ -387,10 +388,8 @@ export class AppService {
     return { name: row.name, previewPort: row.previewPort, livePort: row.livePort };
   }
 
-  urls(name: string): { preview: string; live: string } {
-    const port = this.d.config.caddyPort === 80 ? "" : `:${this.d.config.caddyPort}`;
-    const domain = this.d.config.appDomain;
-    return { preview: `http://${name}-preview.${domain}${port}`, live: `http://${name}.${domain}${port}` };
+  urls(name: string): Sites<string> {
+    return addressesOf(this.d.config).app(name);
   }
 
   setPreviewCommit(name: string, commit: string): void {
@@ -458,7 +457,7 @@ export class AppService {
               TC_PB_SUPERUSER_PASSWORD: open(this.d.secretKey, row.pbSuperuserPasswordEnc),
             }
           : {}),
-        TC_PUBLIC_PORT: String(this.d.config.caddyPort),
+        TC_PUBLIC_PORT: String(addressesOf(this.d.config).browserPort),
       },
       binds: mountsOf(template).map((m) => ({ hostPath: paths[m], containerPath: template.mounts[m]! })),
       ports: [

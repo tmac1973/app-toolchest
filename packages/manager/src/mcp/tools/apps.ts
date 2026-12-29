@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { addressesOf } from "../../addresses.js";
 import { DEFAULT_TEMPLATE } from "../../apps/service.js";
 import { createGitToken, revokeGitTokensForClient } from "../../git/tokens.js";
 import { startCreate } from "../../jobs/operations.js";
@@ -195,7 +196,7 @@ export function registerAppTools(server: McpServer, ctx: McpContext): void {
       const empty = await repos.isEmpty(app);
       if (replace) revokeGitTokensForClient(ctx.deps.db, ctx.clientId, app);
       const { token } = createGitToken(ctx.deps.db, app, { kind: "oauth", clientId: ctx.clientId });
-      const gitUrl = `${config.publicUrl}/git/${app}.git`;
+      const gitUrl = addressesOf(config).git(app);
       const authedUrl = gitUrl.replace("://", `://toolchest:${token}@`);
       return {
         app,

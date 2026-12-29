@@ -45,6 +45,8 @@ App Toolchest has four moving parts: a manager, a host Caddy, one container per 
 
 The manager talks to Podman through its REST API socket (`$XDG_RUNTIME_DIR/podman/podman.sock`) and to Caddy through its admin API.
 
+Every address the manager hands out or answers on, from an app's URL to the OAuth issuer, comes from `addressesOf()` in `src/addresses.ts`. A unit test fails if other code builds one from the config.
+
 ## Host Caddy
 
 One Caddy for the whole host, started from a generated Caddyfile and changed at runtime through the admin API. It routes `localhost` to the manager and `<app>.localhost` / `<app>-preview.localhost` to each app's live and preview ports. Without a LAN host it listens on loopback only.

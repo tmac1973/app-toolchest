@@ -1,5 +1,6 @@
 import express from "express";
 import { mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js";
+import { addressesOf } from "../addresses.js";
 import type { Config } from "../config.js";
 import type { OAuthProvider } from "./provider.js";
 
@@ -11,21 +12,12 @@ export function isOAuthPath(pathname: string): boolean {
   return OAUTH_PATHS.includes(pathname) || OAUTH_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
-/** The MCP endpoint URL: the OAuth "resource" tokens are issued for. */
-export function mcpResourceUrl(config: Pick<Config, "publicUrl">): URL {
-  return new URL(`${config.publicUrl}/mcp`);
-}
-
-/** URL of the protected-resource metadata, for the 401 `WWW-Authenticate` header on /mcp. */
-export function resourceMetadataUrl(config: Pick<Config, "publicUrl">): string {
-  return `${config.publicUrl}/.well-known/oauth-protected-resource/mcp`;
-}
-
 /**
  * Express app with the MCP SDK's OAuth endpoints: metadata, dynamic client
  * registration, authorize, token and revoke.
  */
-export function createOAuthApp(provider: OAuthProvider, config: Pick<Config, "publicUrl">): express.Express {
+export function createOAuthApp(provider: OAuthProvider, config: Config): express.Express {
+  const { base, mcp } = addressesOf(config);
   const app = express();
   // Behind the host Caddy every request comes from loopback with X-Forwarded-For.
   app.set("trust proxy", "loopback");
@@ -33,8 +25,8 @@ export function createOAuthApp(provider: OAuthProvider, config: Pick<Config, "pu
   app.use(
     mcpAuthRouter({
       provider,
-      issuerUrl: new URL(config.publicUrl),
-      resourceServerUrl: mcpResourceUrl(config),
+      issuerUrl: new URL(base),
+      resourceServerUrl: new URL(mcp),
       resourceName: "App Toolchest",
       scopesSupported: ["mcp"],
     }),

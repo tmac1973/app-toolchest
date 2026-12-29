@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { and, desc, eq, like } from "drizzle-orm";
+import { addressesOf } from "../../addresses.js";
 import { AppError, isBusy, SHELL_OFF } from "../../apps/service.js";
 import { audit } from "../../audit.js";
 import { auditLog } from "../../db/schema.js";
@@ -41,7 +42,7 @@ async function gitSection(c: Context<AppEnv>, name: string, newToken?: string): 
     .limit(1)
     .get();
   return {
-    cloneUrl: `${config.publicUrl}/git/${name}.git`,
+    cloneUrl: addressesOf(config).git(name),
     commits: await repos.log(name, 20),
     tokens: listGitTokens(db, name),
     newToken,
