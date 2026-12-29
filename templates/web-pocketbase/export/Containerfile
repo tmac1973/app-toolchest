@@ -1,0 +1,21 @@
+# Builds an exported app of the web-pocketbase template: PocketBase, which also serves the built files.
+# The manager puts the live commit in app/ and this directory in export/.
+ARG TEMPLATE_IMAGE
+FROM ${TEMPLATE_IMAGE} AS build
+WORKDIR /build
+COPY app/ ./
+RUN npm ci && npm run build && mkdir -p pb_migrations pb_hooks /data && chmod -R a+rX dist pb_migrations pb_hooks
+
+FROM docker.io/library/debian:bookworm-slim
+# The PocketBase the app runs on now, so that it fits the app's data.
+COPY --from=build /usr/local/bin/pocketbase /usr/local/bin/pocketbase
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+WORKDIR /app
+COPY --from=build /build/dist ./dist
+COPY --from=build /build/pb_migrations ./pb_migrations
+COPY --from=build /build/pb_hooks ./pb_hooks
+COPY --from=build --chown=1000:1000 /data /data
+USER 1000:1000
+VOLUME /data
+EXPOSE 8080
+CMD ["pocketbase", "serve", "--http=0.0.0.0:8080", "--dir=/data", "--publicDir=/app/dist", "--migrationsDir=/app/pb_migrations", "--hooksDir=/app/pb_hooks", "--automigrate=false"]

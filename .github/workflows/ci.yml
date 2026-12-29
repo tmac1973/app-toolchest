@@ -54,6 +54,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Install Chromium's system libraries
         run: pnpm --filter @toolchest/manager exec playwright install-deps chromium
+      - name: Install podman-compose (the tests start exported bundles with it)
+        run: sudo apt-get update && sudo apt-get install -y podman-compose && podman-compose --version
       # The same pinned, checksum-verified Caddy that scripts/install.sh installs.
       - name: Install Caddy from deploy/caddy.pin
         run: |

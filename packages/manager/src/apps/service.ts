@@ -14,7 +14,7 @@ import { compareVersions, ensureImage, type Template, type TemplateRegistry } fr
 import { AgentClient } from "./agent-client.js";
 import { aborted, JobFailure, NO_JOB, type JobContext } from "../jobs/types.js";
 import { AppLocks } from "./locks.js";
-import { appPaths, containerName, oldContainerName } from "./paths.js";
+import { appPaths, containerName, exportsDir, oldContainerName } from "./paths.js";
 import { allocatePorts } from "./ports.js";
 import { openTerminal, type Terminal } from "./terminal.js";
 
@@ -328,6 +328,7 @@ export class AppService {
       console.warn(`[manager] could not remove routes for ${name}: ${(err as Error).message}`);
     });
     rmSync(appPaths(this.d.config.dataDir, name).root, { recursive: true, force: true });
+    rmSync(exportsDir(this.d.config.dataDir, name), { recursive: true, force: true });
     this.d.repos.remove(name);
     this.d.db.delete(apps).where(eq(apps.name, name)).run();
   }
@@ -469,6 +470,26 @@ export class AppService {
       cpus: template.resources.cpus,
       labels: { [APP_LABEL]: name },
     });
+  }
+
+  /** The template image the app's container was made from; its tag is the version. */
+  imageOf(name: string): string {
+    const row = this.mustRow(name);
+    return this.d.templates.get(row.template).image.replace(/:[^:/]*$/, `:${row.templateVersion}`);
+  }
+
+  /** What App Toolchest alone may know about an app, by what it is. For checking that nothing leaks. */
+  secretsOf(name: string): Record<string, string> {
+    const row = this.mustRow(name);
+    return {
+      "agent token": open(this.d.secretKey, row.agentTokenEnc),
+      ...(row.pbSuperuserPasswordEnc ? { "PocketBase superuser password": open(this.d.secretKey, row.pbSuperuserPasswordEnc) } : {}),
+    };
+  }
+
+  /** App Toolchest's own account in an app's PocketBase. */
+  superuserOf(name: string): string {
+    return this.mustRow(name).pbSuperuserEmail;
   }
 
   /** The current version of the app's template. */

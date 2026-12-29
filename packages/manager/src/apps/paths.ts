@@ -21,6 +21,11 @@ export function appPaths(dataDir: string, name: string): AppPaths {
   };
 }
 
+/** Where an app's exported bundle is kept. */
+export function exportsDir(dataDir: string, name: string): string {
+  return join(dataDir, "exports", name);
+}
+
 /** Container name for an app. */
 export function containerName(name: string): string {
   return `tc-app-${name}`;

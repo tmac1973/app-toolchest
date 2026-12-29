@@ -2,6 +2,7 @@ import type { HttpBindings } from "@hono/node-server";
 import type { BackupService } from "../apps/backups.js";
 import type { BrowserPool } from "../browser/pool.js";
 import type { SessionStore } from "../browser/sessions.js";
+import type { ExportService } from "../apps/export.js";
 import type { ReleaseService } from "../apps/releases.js";
 import type { UpgradeService } from "../apps/upgrade.js";
 import type { AppService } from "../apps/service.js";
@@ -28,6 +29,7 @@ export interface Deps {
   releases: ReleaseService;
   backups: BackupService;
   upgrades: UpgradeService;
+  exports: ExportService;
   jobs: JobService;
   oauth: OAuthProvider;
   templates: TemplateRegistry;

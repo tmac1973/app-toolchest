@@ -18,6 +18,8 @@ export interface Template extends TemplateManifest {
   starterDir: string;
   /** The checklist for bringing an existing project. */
   adaptFile: string;
+  /** What a standalone bundle of an app is made with. */
+  exportDir: string;
 }
 
 export class TemplateRegistry {
@@ -44,8 +46,10 @@ export class TemplateRegistry {
         imageContextDir: join(tdir, "image"),
         starterDir: join(tdir, "starter"),
         adaptFile: join(tdir, "ADAPT.md"),
+        exportDir: join(tdir, "export"),
       };
-      for (const required of [join(template.imageContextDir, "Containerfile"), template.starterDir, template.adaptFile]) {
+      const exportFiles = ["Containerfile", "compose.yaml", "README.md"].map((f) => join(template.exportDir, f));
+      for (const required of [join(template.imageContextDir, "Containerfile"), template.starterDir, template.adaptFile, ...exportFiles]) {
         if (!existsSync(required)) throw new Error(`Template ${template.id} is missing ${required}`);
       }
       this.templates.set(template.id, template);

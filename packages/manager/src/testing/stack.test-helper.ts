@@ -6,6 +6,7 @@ import { createServer, type AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { join } from "node:path";
 import { BackupService } from "../apps/backups.js";
+import { ExportService } from "../apps/export.js";
 import { AppLocks } from "../apps/locks.js";
 import { ReleaseService } from "../apps/releases.js";
 import { AppService } from "../apps/service.js";
@@ -78,6 +79,7 @@ export function makeDeps(env: Record<string, string> = {}, templates = new Templ
   const releases = new ReleaseService({ db, dataDir: config.dataDir, repos, apps });
   const backups = new BackupService({ db, apps });
   const upgrades = new UpgradeService({ db, dataDir: config.dataDir, repos, apps, backups, jobs, pushes, runtime, templates });
+  const exports = new ExportService({ db, dataDir: config.dataDir, repos, apps, backups, runtime, templates });
   return {
     browser: new BrowserPool({ idleMs: 5_000 }),
     browserSessions: new SessionStore(),
@@ -91,6 +93,7 @@ export function makeDeps(env: Record<string, string> = {}, templates = new Templ
     releases,
     backups,
     upgrades,
+    exports,
     jobs,
     locks,
     oauth,

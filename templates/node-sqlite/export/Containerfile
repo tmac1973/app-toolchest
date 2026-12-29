@@ -1,0 +1,22 @@
+# Builds an exported app of the node-sqlite template: Node and the app's server, which also serves the built files.
+# The manager puts the live commit in app/ and this directory in export/.
+ARG TEMPLATE_IMAGE
+FROM ${TEMPLATE_IMAGE} AS build
+WORKDIR /build
+COPY app/ ./
+RUN npm ci && npm run build && npm ci --omit=dev \
+ && mkdir -p migrations node_modules /data && chmod -R a+rX dist server migrations node_modules package.json
+
+FROM docker.io/library/node:26-bookworm-slim
+WORKDIR /app
+COPY --from=build /build/package.json ./
+COPY --from=build /build/node_modules ./node_modules
+COPY --from=build /build/dist ./dist
+COPY --from=build /build/migrations ./migrations
+COPY --from=build /build/server ./server
+COPY --from=build --chown=1000:1000 /data /data
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 DATA_DIR=/data PUBLIC_DIR=/app/dist
+USER 1000:1000
+VOLUME /data
+EXPOSE 8080
+CMD ["node", "server/index.ts"]

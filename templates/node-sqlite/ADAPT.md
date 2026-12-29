@@ -51,6 +51,7 @@ export default defineConfig({
 - [ ] Listen on `process.env.PORT`, on `process.env.HOST ?? "127.0.0.1"`.
 - [ ] Answer `GET /api/health` with status 200, once migrations have run.
 - [ ] Put every route under `/api/`. The frontend gets all other paths. Express, Fastify and others work as well as Hono.
+- [ ] When `process.env.PUBLIC_DIR` is set, serve the files in that directory on every path outside `/api/`, with `index.html` for unknown paths. App Toolchest does not set it, but an exported app does, and the owner cannot export the app without it.
 - [ ] Exit on SIGTERM.
 - [ ] Import only from `server/` and from npm packages. Packages the server needs go into `dependencies`: live is installed without `devDependencies`.
 

@@ -12,7 +12,7 @@ After changing the file, run `scripts/install.sh` again. It re-reads the config,
 
 | Key | Environment variable | Default | What it does |
 | --- | --- | --- | --- |
-| `dataDir` | `TC_DATA_DIR` | `~/.local/share/app-toolchest` | Everything App Toolchest stores: the database, git repositories, app sources, app data, builds and backups. |
+| `dataDir` | `TC_DATA_DIR` | `~/.local/share/app-toolchest` | Everything App Toolchest stores: the database, git repositories, app sources, app data, builds, backups and exports. |
 | `listen` | `TC_LISTEN` | `127.0.0.1:7700` | Where the manager listens. Caddy proxies to it, so keep it on loopback. |
 | `publicUrl` | `TC_PUBLIC_URL` | `http://localhost:8080` | The URL you open in a browser. It is also the OAuth issuer that MCP clients use, and the origin the web terminal accepts. |
 | `appDomain` | `TC_APP_DOMAIN` | `localhost` | Apps are served at `<app>.<appDomain>` and `<app>-preview.<appDomain>`. |

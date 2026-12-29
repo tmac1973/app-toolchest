@@ -22,7 +22,7 @@ For each app it was granted, a client can:
 - back up the data, promote to live and roll back;
 - run shell commands with `app_exec`, unless you switch that off.
 
-It can't see apps you didn't grant, restore a backup, delete an app or change its own permissions.
+It can't see apps you didn't grant, restore a backup, export or delete an app, or change its own permissions.
 
 A client picks its own name. If a connection called "Claude Code" asks for access and you didn't just start one, decline it.
 
@@ -70,10 +70,11 @@ Everything is in the data directory, `~/.local/share/app-toolchest` by default, 
 | Login sessions, OAuth tokens, git tokens | SHA-256 hashes; the token itself is shown or sent once |
 | Each app's PocketBase superuser password and agent token | encrypted in the database with the key in `secret.key` |
 | App data and backups | not encrypted, under `apps/<app>/pb_data` (live, with backups in its `backups` folder) and `pb_data_preview`, or `data` and `data_preview` with `node-sqlite` |
+| The last [export](./export) of an app | not encrypted, in `exports/<app>/`, readable only by your user. Contains the live data if you included it. |
 
 The key sits next to the database it protects. Encryption helps if the database file alone leaks, but not if someone copies the whole directory, so treat a copy of the data directory as a secret.
 
-An app's own code can read that app's agent token and, with PocketBase, its superuser password, because they are passed to the container. And since backups are kept on the same disk as the data, they guard against a bad migration rather than a broken disk. Include the data directory in your regular backups. Deleting an app deletes its backups too.
+An app's own code can read that app's agent token and, with PocketBase, its superuser password, because they are passed to the container. And since backups are kept on the same disk as the data, they guard against a bad migration rather than a broken disk. Include the data directory in your regular backups. Deleting an app deletes its backups and its export too.
 
 A git token is part of the clone URL that `app_connect` hands out, so it ends up in the clone's `.git/config` and possibly in the agent's transcript.
 

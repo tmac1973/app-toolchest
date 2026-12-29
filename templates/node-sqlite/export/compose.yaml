@@ -1,0 +1,39 @@
+name: "{{app}}"
+services:
+  app:
+    image: "{{image}}"
+    # It comes from image.tar, not from a registry.
+    pull_policy: never
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:8080"
+    volumes:
+      - data:/data
+{{#data}}
+    depends_on:
+      import:
+        condition: service_completed_successfully
+
+  # Copies data/ into the volume when the volume is still empty, then exits.
+  import:
+    image: "{{image}}"
+    pull_policy: never
+    user: "0:0"
+    network_mode: none
+    volumes:
+      - ./data:/import:ro,Z
+      - data:/data
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        if [ -z "$$(ls -A /data)" ] || [ -e /data/.importing ]; then
+          touch /data/.importing
+          cp -R /import/. /data/
+          chown -R 1000:1000 /data
+          rm /data/.importing
+        fi
+{{/data}}
+
+volumes:
+  data:

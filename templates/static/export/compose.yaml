@@ -1,0 +1,9 @@
+name: "{{app}}"
+services:
+  app:
+    image: "{{image}}"
+    # It comes from image.tar, not from a registry.
+    pull_policy: never
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:8080"
