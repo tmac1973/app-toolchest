@@ -85,6 +85,8 @@ Open **Connections** in the manager.
 - **Revoke connection** ends a client's access at once: its OAuth tokens and every git token it was given stop working. To come back, it has to ask you again.
 - Unticking an app removes only that app, along with the client's git tokens for it.
 
+Signing out from the client's side does less. A client that revokes its refresh token loses its access tokens too, but its git tokens still work until you revoke the connection here.
+
 Personal git tokens that you created on an app's page belong to you and not to a client, so revoke those on the app's page.
 
 Revoking doesn't undo anything. Code the client pushed keeps running, and a job it started carries on. If you suspect a client misbehaved, revoke it first and stop the app. Then look at what it did with `pnpm check-audit <app>` and the app's git history, and roll back or restore a backup if you need to. If the app's data might have been read, assume any secrets in it are known.

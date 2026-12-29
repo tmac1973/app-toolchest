@@ -21,6 +21,8 @@ On the consent page you decide what this connection may do:
 
 Grants are per connection. You can change or revoke them later under **Connections** in the manager UI. Revoking also kills the git tokens that connection was given.
 
+A client can also sign itself out. When it revokes its refresh token, which some clients do when you disconnect, its access tokens stop working at the same moment. The connection stays listed under **Connections** with its grants, and its git tokens keep working, so revoke it there as well if you want it gone for good.
+
 Some clients register as a new connection every time they sign in. When an earlier connection had the same name, the consent page lists what it was allowed and when it was last used, and **Select these** ticks the same boxes. Nothing is ticked for you, because a client can call itself anything: use the button only for a connection you just started yourself.
 
 If a client can't open a browser for the OAuth step (some desktop apps have this problem), authenticate once from the Claude Code CLI as above. Clients on the same machine then share the result.

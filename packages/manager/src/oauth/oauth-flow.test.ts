@@ -240,3 +240,90 @@ describe("authorization code flow", () => {
     expect(res.headers.get("www-authenticate")).toContain('error="invalid_token"');
   });
 });
+
+describe("a client revoking its own tokens", () => {
+  /** Register a client and take it through consent to its first tokens. */
+  async function signIn(name: string) {
+    const clientId = await register(name);
+    const { verifier, challenge } = pkce();
+    const back = await decide(await authorize(clientId, challenge), { decision: "approve" });
+    const { status, body } = await token({
+      grant_type: "authorization_code",
+      client_id: clientId,
+      code: back.searchParams.get("code")!,
+      code_verifier: verifier,
+      redirect_uri: REDIRECT,
+    });
+    expect(status).toBe(200);
+    return { clientId, access: body.access_token!, refresh: body.refresh_token! };
+  }
+
+  const refreshWith = (clientId: string, refresh: string) =>
+    token({ grant_type: "refresh_token", client_id: clientId, refresh_token: refresh });
+
+  async function revoke(clientId: string, value: string): Promise<void> {
+    const res = await fetch(`${base}/revoke`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: clientId, token: value }),
+    });
+    expect(res.status).toBe(200);
+  }
+
+  async function mcpStatus(access: string): Promise<number> {
+    const res = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${access}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    await res.text();
+    return res.status;
+  }
+
+  it("ends every access token of that client with the refresh token, and nobody else's", async () => {
+    const leaving = await signIn("Leaving");
+    const staying = await signIn("Staying");
+    // Refreshing leaves the earlier access token live, so there are two to end.
+    const second = await refreshWith(leaving.clientId, leaving.refresh);
+    expect(await mcpStatus(leaving.access)).toBe(200);
+    expect(await mcpStatus(second.body.access_token!)).toBe(200);
+
+    await revoke(leaving.clientId, second.body.refresh_token!);
+
+    expect(await mcpStatus(leaving.access)).toBe(401);
+    expect(await mcpStatus(second.body.access_token!)).toBe(401);
+    expect((await refreshWith(leaving.clientId, second.body.refresh_token!)).status).toBe(400);
+    expect(await mcpStatus(staying.access)).toBe(200);
+    expect((await refreshWith(staying.clientId, staying.refresh)).status).toBe(200);
+  });
+
+  it("leaves the refresh token alone when only the access token is revoked", async () => {
+    const { clientId, access, refresh } = await signIn("Access only");
+    await revoke(clientId, access);
+    expect(await mcpStatus(access)).toBe(401);
+    const refreshed = await refreshWith(clientId, refresh);
+    expect(refreshed.status).toBe(200);
+    expect(await mcpStatus(refreshed.body.access_token!)).toBe(200);
+  });
+
+  it("cannot revoke another client's tokens", async () => {
+    const victim = await signIn("Victim");
+    const other = await signIn("Other");
+    await revoke(other.clientId, victim.refresh);
+    await revoke(other.clientId, victim.access);
+    expect(await mcpStatus(victim.access)).toBe(200);
+    expect(await mcpStatus(other.access)).toBe(200);
+    expect((await refreshWith(victim.clientId, victim.refresh)).status).toBe(200);
+  });
+
+  it("ignores a refresh token that was already spent", async () => {
+    const { clientId, refresh } = await signIn("Late");
+    const current = await refreshWith(clientId, refresh);
+    await revoke(clientId, refresh);
+    expect(await mcpStatus(current.body.access_token!)).toBe(200);
+  });
+});
