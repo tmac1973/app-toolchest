@@ -34,6 +34,7 @@ export default defineConfig({
         text: "Guide",
         items: [
           { text: "Installing", link: "/install" },
+          { text: "Upgrading", link: "/upgrading" },
           { text: "Configuration", link: "/configuration" },
           { text: "Connecting a coding harness", link: "/connect-harness" },
           { text: "Bringing an existing project", link: "/import-a-project" },

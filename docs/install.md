@@ -95,7 +95,7 @@ It also runs `loginctl enable-linger $USER`, so the units keep running after you
 
 When it finishes, open <http://localhost:8080/setup> and create the admin account. That's the only account; there is no sign-up.
 
-The install directory is the checkout you ran the script from, so don't delete it. To update, pull and run `scripts/install.sh` again. It rebuilds and restarts in place, downloads a new Caddy if the pin changed, and your apps and data stay where they are.
+The install directory is the checkout you ran the script from, so don't delete it. To update, back up the data directory, pull, and run `scripts/install.sh` again. [Upgrading](./upgrading) has the steps, and says how to go back.
 
 ## Configuration
 
@@ -128,6 +128,8 @@ portRange = "44000-44099"
 EOF
 scripts/install.sh --name tc-test --config /tmp/tc-test.toml --no-linger
 ```
+
+`scripts/install-smoke.sh --name tc-test --config /tmp/tc-test.toml` installs, checks and uninstalls such an install in one go. CI runs the same script on a clean machine.
 
 ## Uninstall
 

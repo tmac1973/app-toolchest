@@ -87,3 +87,31 @@ jobs:
           podman ps -a || true
           podman images || true
           cat "$RUNNER_TEMP/podman-service.log" 2>/dev/null | tail -100 || true
+
+  install:
+    name: Install and uninstall
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Install Chromium's system libraries
+        run: sudo apt-get update && sudo apt-get install -y $(scripts/check-deps.sh --packages)
+      # A server without a login, as after `loginctl enable-linger`. There is no fallback: without a session this fails.
+      - name: Start a systemd user session
+        run: |
+          sudo loginctl enable-linger "$USER"
+          runtime_dir="/run/user/$(id -u)"
+          echo "XDG_RUNTIME_DIR=$runtime_dir" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime_dir/bus" >> "$GITHUB_ENV"
+          export XDG_RUNTIME_DIR="$runtime_dir" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime_dir/bus"
+          for _ in $(seq 1 30); do
+            systemctl --user show-environment >/dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          systemctl --user show-environment
+      - run: scripts/install-smoke.sh
