@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import type { Config } from "../config.js";
 import { listenAddress } from "../config.js";
 
@@ -133,11 +134,19 @@ export class CaddyAdmin {
     return (routes ?? []).map((r) => r["@id"]).filter((id): id is string => typeof id === "string");
   }
 
-  /** Replace (or add) a route; new routes go first so they match before the catch-all 404. */
+  /**
+   * Replace (or add) a route; new routes go first so they match before the
+   * catch-all 404. An existing one is replaced in place, and left alone if it
+   * is already right: without its route, even for a moment, the app is a 404,
+   * and each change makes Caddy reload, which can cut off a request.
+   */
   upsertRoute(route: Route): Promise<void> {
     return this.change(async () => {
-      await this.deleteId(route["@id"]);
-      await this.request("PUT", `${ROUTES_PATH}/0`, route);
+      const path = idPath(route["@id"]);
+      const existing = await this.request("GET", path, undefined, [404]);
+      if (isDeepStrictEqual(existing, route)) return;
+      if (existing) await this.request("PATCH", path, route);
+      else await this.request("PUT", `${ROUTES_PATH}/0`, route);
     });
   }
 
@@ -146,7 +155,7 @@ export class CaddyAdmin {
   }
 
   private async deleteId(id: string): Promise<void> {
-    await this.request("DELETE", `/id/${encodeURIComponent(id)}`, undefined, [404]);
+    await this.request("DELETE", idPath(id), undefined, [404]);
   }
 
   /**
@@ -198,6 +207,10 @@ export class CaddyAdmin {
     }
     return res.ok && text ? (JSON.parse(text) as unknown) : null;
   }
+}
+
+function idPath(id: string): string {
+  return `/id/${encodeURIComponent(id)}`;
 }
 
 function proxyRoute(id: string, hosts: string[], port: number, hostname = "127.0.0.1"): Route {

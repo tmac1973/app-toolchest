@@ -30,10 +30,12 @@ function fakeCaddy() {
         return send(200);
       }
       const id = /^\/id\/(.+)$/.exec(req.url ?? "")?.[1];
-      if (req.method === "DELETE" && id) {
+      if (id) {
         const i = routes.findIndex((r) => r["@id"] === decodeURIComponent(id));
         if (i === -1) return send(404, { error: `unknown object ID '${id}'` });
-        routes.splice(i, 1);
+        if (req.method === "GET") return send(200, routes[i]);
+        if (req.method === "PATCH") routes[i] = JSON.parse(body) as Record<string, unknown>;
+        if (req.method === "DELETE") routes.splice(i, 1);
         return send(200);
       }
       send(500, { error: "unexpected" });
@@ -90,6 +92,16 @@ describe("CaddyAdmin", () => {
     expect(JSON.stringify(fake.routes)).not.toContain("127.0.0.1:41001");
   });
 
+  it("replaces a changed route in place and leaves an unchanged one alone", async () => {
+    const caddy = new CaddyAdmin(cfg());
+    const app = { name: "game", previewPort: 41000, livePort: 41001 };
+    await caddy.upsertAppRoutes(app);
+    fake.calls.length = 0;
+    await caddy.upsertAppRoutes({ ...app, livePort: 41009 });
+    await caddy.syncAll([{ ...app, livePort: 41009 }]);
+    expect(fake.calls.filter((c) => !c.startsWith("GET"))).toEqual(["PATCH /id/tc-game-live"]);
+  });
+
   it("removes routes and tolerates missing ones", async () => {
     const caddy = new CaddyAdmin(cfg());
     await caddy.upsertAppRoutes({ name: "game", previewPort: 1, livePort: 2 });
@@ -121,10 +133,10 @@ describe("CaddyAdmin", () => {
       req.on("data", (c: Buffer) => (body += c.toString()));
       req.on("end", () => {
         most = Math.max(most, ++open);
-        // Every third change is made, but the answer gets lost.
+        // Every third request is carried out, but the answer gets lost.
         const lost = ++requests % 3 === 0;
-        const id = req.method === "DELETE" ? req.url!.slice("/id/".length) : (JSON.parse(body) as { "@id": string })["@id"];
-        const status = req.method === "DELETE" ? (ids.delete(id) ? 200 : 404) : ids.has(id) ? 400 : 200;
+        const id = req.method === "PUT" ? (JSON.parse(body) as { "@id": string })["@id"] : req.url!.slice("/id/".length);
+        const status = req.method === "PUT" ? (ids.has(id) ? 400 : 200) : ids.has(id) ? 200 : 404;
         if (req.method === "PUT") ids.add(id);
         setTimeout(() => {
           open--;

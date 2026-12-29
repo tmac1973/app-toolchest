@@ -2,7 +2,7 @@ import { mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { loadOrCreateSecretKey, open, randomToken, safeEqual, seal } from "./crypto.js";
+import { loadOrCreateSecretKey, open, randomPassword, randomToken, safeEqual, seal } from "./crypto.js";
 
 describe("secret key and seal/open", () => {
   const dir = mkdtempSync(join(tmpdir(), "tc-crypto-"));
@@ -40,6 +40,10 @@ describe("helpers", () => {
   it("randomToken has the requested entropy", () => {
     expect(Buffer.from(randomToken(32), "base64url").length).toBe(32);
   });
+  it("randomPassword never looks like a command-line option", () => {
+    for (let i = 0; i < 500; i++) expect(randomPassword()).toMatch(/^[0-9a-f]{36}$/);
+  });
+
   it("safeEqual", () => {
     expect(safeEqual("abc", "abc")).toBe(true);
     expect(safeEqual("abc", "abd")).toBe(false);
