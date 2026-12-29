@@ -51,7 +51,8 @@ describe("headers and cookies", () => {
 
 describe("the certificate page", () => {
   it("is not there without network mode, or before Caddy made the authority", async () => {
-    for (const d of [deps(), network()]) {
+    const files = deps({ TC_NETWORK_HOST: "box.lan", TC_TLS: "files", TC_TLS_CERT: "/c", TC_TLS_KEY: "/k" });
+    for (const d of [deps(), network(), files]) {
       expect((await createApp(d).request("/certificate")).status).toBe(404);
       expect((await createApp(d).request("/ca.crt")).status).toBe(404);
     }
@@ -78,5 +79,16 @@ describe("the certificate page", () => {
     expect(pem).not.toContain("PRIVATE KEY");
     createAdmin(d.db, "owner", "a-long-enough-password");
     expect(await (await app.request("/login")).text()).toContain('href="/certificate"');
+  });
+});
+
+describe("a supplied certificate", () => {
+  it("shows its problems on the home page", async () => {
+    const d = deps({ TC_NETWORK_HOST: "box.lan", TC_HTTPS_PORT: "1", TC_TLS: "files", TC_TLS_CERT: join(root, "missing.crt"), TC_TLS_KEY: "/k" });
+    createAdmin(d.db, "owner", "a-long-enough-password");
+    const { id } = createSession(d.db);
+    await d.certificate!.check();
+    const page = await (await createApp(d).request("/", { headers: { cookie: `__Host-tc_session=${id}` } })).text();
+    expect(page).toMatch(/role="alert">.*missing\.crt does not exist/s);
   });
 });

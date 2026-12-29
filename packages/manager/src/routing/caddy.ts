@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { addressesOf, type Sites } from "../addresses.js";
 import { listenAddress, type Config } from "../config.js";
+import { CLIENT_IP_HEADER } from "../http/client-ip.js";
 import { SERVER } from "./caddyfile.js";
 
 const ROUTES_PATH = `/config/apps/http/servers/${SERVER}/routes`;
@@ -29,7 +30,7 @@ export interface RoutedApp {
 
 interface Route {
   "@id": string;
-  match: { host: string[] }[];
+  match: { host: string[]; remote_ip?: { ranges: string[] } }[];
   handle: Record<string, unknown>[];
   terminal: true;
 }
@@ -52,8 +53,8 @@ export class CaddyAdmin {
   appRoutes(app: RoutedApp): Route[] {
     const hosts = this.hosts(app.name);
     return [
-      proxyRoute(`${ID_PREFIX}${app.name}-live`, hosts.live, app.livePort),
-      proxyRoute(`${ID_PREFIX}${app.name}-preview`, hosts.preview, app.previewPort),
+      this.proxyRoute(`${ID_PREFIX}${app.name}-live`, hosts.live, app.livePort),
+      this.proxyRoute(`${ID_PREFIX}${app.name}-preview`, hosts.preview, app.previewPort),
     ];
   }
 
@@ -75,7 +76,7 @@ export class CaddyAdmin {
     const { managerHosts } = addressesOf(this.config);
     if (managerHosts.length > 0) {
       const { hostname, port } = listenAddress(this.config);
-      wanted.push(proxyRoute(MANAGER_LAN_ID, managerHosts, port, hostname));
+      wanted.push(this.proxyRoute(MANAGER_LAN_ID, managerHosts, port, hostname));
     }
     const wantedIds = new Set(wanted.map((r) => r["@id"]));
     for (const id of await this.routeIds()) {
@@ -110,6 +111,39 @@ export class CaddyAdmin {
     return this.change(() => this.deleteId(id));
   }
 
+  /**
+   * Have Caddy read its certificate files again, with the routes it has now.
+   * It would skip a config it already runs, hence the header. Loading the
+   * Caddyfile instead would drop the app routes, which are only in the running
+   * config. If the files are no good, Caddy refuses and carries on as before.
+   */
+  reload(): Promise<void> {
+    return this.change(async () => {
+      const running = await this.request("GET", "/config/");
+      await this.request("POST", "/load", running, [], { "cache-control": "must-revalidate" });
+    });
+  }
+
+  /**
+   * A site's route. With a proxy in front it only matches what comes from
+   * there: these routes come before the Caddyfile's, whose 403 then answers.
+   */
+  private proxyRoute(id: string, hosts: string[], port: number, hostname = "127.0.0.1"): Route {
+    const { trustedProxies } = this.config;
+    return {
+      "@id": id,
+      match: [{ host: hosts, ...(trustedProxies ? { remote_ip: { ranges: trustedProxies } } : {}) }],
+      handle: [
+        {
+          handler: "reverse_proxy",
+          headers: { request: { set: { [CLIENT_IP_HEADER]: ["{http.vars.client_ip}"] } } },
+          upstreams: [{ dial: `${hostname}:${port}` }],
+        },
+      ],
+      terminal: true,
+    };
+  }
+
   private async deleteId(id: string): Promise<void> {
     await this.request("DELETE", idPath(id), undefined, [404]);
   }
@@ -136,7 +170,7 @@ export class CaddyAdmin {
     return result;
   }
 
-  private async request(method: string, path: string, body?: unknown, allow: number[] = []): Promise<unknown> {
+  private async request(method: string, path: string, body?: unknown, allow: number[] = [], headers: Record<string, string> = {}): Promise<unknown> {
     let res: Response;
     try {
       res = await fetch(`${this.base}${path}`, {
@@ -146,6 +180,7 @@ export class CaddyAdmin {
           // requires an allowed Origin, and its own address is always allowed.
           origin: this.base,
           ...(body !== undefined ? { "content-type": "application/json" } : {}),
+          ...headers,
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
         signal: AbortSignal.timeout(10_000),
@@ -167,13 +202,4 @@ export class CaddyAdmin {
 
 function idPath(id: string): string {
   return `/id/${encodeURIComponent(id)}`;
-}
-
-function proxyRoute(id: string, hosts: string[], port: number, hostname = "127.0.0.1"): Route {
-  return {
-    "@id": id,
-    match: [{ host: hosts }],
-    handle: [{ handler: "reverse_proxy", upstreams: [{ dial: `${hostname}:${port}` }] }],
-    terminal: true,
-  };
 }

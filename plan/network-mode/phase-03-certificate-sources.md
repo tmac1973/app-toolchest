@@ -7,10 +7,10 @@ An owner who has a certificate that devices already trust, or a reverse proxy th
 
 ## Files touched
 - `packages/manager/src/config.ts`: `tls` (`TC_TLS`: `internal`, `files` or `proxy`; default `internal`), `tlsCert` (`TC_TLS_CERT`), `tlsKey` (`TC_TLS_KEY`), `trustedProxies` (`TC_TRUSTED_PROXIES`).
-- `packages/manager/src/tls-files.ts` and test (new): check a certificate and its key.
+- `packages/manager/src/tls/{files,watch,served}.ts` and test (new): check a certificate and its key.
 - `packages/manager/src/routing/caddy.ts`, `addresses.ts`, `http/client-ip.ts`, `oauth/mount.ts`.
 - `scripts/install.sh`, `install-helper.ts`.
-- `packages/manager/src/network.podman.test.ts`.
+- `packages/manager/src/certificate-sources.podman.test.ts` (new).
 - `docs/{configuration,lan-access,trust-model,install}.md`.
 
 ## Steps

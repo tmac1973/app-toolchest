@@ -25,6 +25,7 @@ describe("loadConfig", () => {
       caddyAdmin: "http://127.0.0.1:2019",
       caddyPort: 8080,
       httpsPort: 8443,
+      tls: "internal",
       portRange: { start: 41000, end: 41999 },
       podmanSocket: "/run/user/1000/podman/podman.sock",
       allowExec: true,
@@ -118,5 +119,43 @@ describe("networkHost", () => {
       /publicUrl, appDomain can't be set together with networkHost.*TC_PUBLIC_URL, TC_APP_DOMAIN/,
     );
     expect(() => load({ TC_NETWORK_HOST: "box.lan", TC_CADDY_PORT: "8443" })).toThrow(/both 8443/);
+  });
+});
+
+describe("tls", () => {
+  const load = (env: Record<string, string>, toml?: string) =>
+    loadConfig({ env: { TC_NETWORK_HOST: "box.lan", ...env }, home, configFile: toml === undefined ? missingFile : tomlFile(toml) });
+  const files = { TC_TLS: "files", TC_TLS_CERT: "~/box.crt", TC_TLS_KEY: "/etc/box.key" };
+  const proxy = { TC_TLS: "proxy", TC_TRUSTED_PROXIES: "127.0.0.1, 10.0.0.0/24 fd00::/8" };
+
+  it("takes files or a proxy", () => {
+    expect(load(files)).toMatchObject({ tlsCert: join(home, "box.crt"), tlsKey: "/etc/box.key", publicUrl: "https://box.lan:8443" });
+    expect(load(proxy).trustedProxies).toEqual(["127.0.0.1", "10.0.0.0/24", "fd00::/8"]);
+    expect(load({}, 'tls = "proxy"\ntrustedProxies = ["10.0.0.2"]\n').trustedProxies).toEqual(["10.0.0.2"]);
+  });
+
+  it("expects the proxy on port 443, unless told otherwise", () => {
+    expect(load(proxy).publicUrl).toBe("https://box.lan");
+    expect(load({ ...proxy, TC_HTTPS_PORT: "8080" }).publicUrl).toBe("https://box.lan:8080");
+  });
+
+  it.each([
+    [{ TC_TLS: "files", TC_TLS_KEY: "/k" }, /tls = "files" needs tlsCert \(TC_TLS_CERT\)/],
+    [{ TC_TLS: "files", TC_TLS_CERT: "/c" }, /tls = "files" needs tlsKey/],
+    [{ TC_TLS: "proxy" }, /tls = "proxy" needs trustedProxies/],
+    [{ TC_TLS_CERT: "/c" }, /tlsCert \(TC_TLS_CERT\) only works with tls = "files"/],
+    [{ ...proxy, TC_TLS_KEY: "/k" }, /tlsKey .* only works with tls = "files"/],
+    [{ ...files, TC_TRUSTED_PROXIES: "10.0.0.2" }, /trustedProxies .* only works with tls = "proxy"/],
+    [{ ...files, TC_NETWORK_HOST: "" }, /tls = "files" needs networkHost/],
+    [{ ...proxy, TC_NETWORK_HOST: "" }, /tls = "proxy" needs networkHost/],
+    [{ TC_TLS: "acme" }, /tls: /],
+    [{ ...proxy, TC_TRUSTED_PROXIES: "," }, /needs the address of your proxy/],
+    [{ ...proxy, TC_TRUSTED_PROXIES: "proxy.lan" }, /"proxy\.lan" is not an address/],
+    [{ ...proxy, TC_TRUSTED_PROXIES: "10.0.0.0/33" }, /is not an address/],
+    [{ ...proxy, TC_TRUSTED_PROXIES: "10.0.0.0/8/8" }, /is not an address/],
+    [{ ...proxy, TC_TRUSTED_PROXIES: "10.0.0.0/" }, /is not an address/],
+    [{ ...proxy, TC_TRUSTED_PROXIES: "0.0.0.0/0" }, /every address there is/],
+  ])("refuses %j", (env, message) => {
+    expect(() => load(env)).toThrow(message);
   });
 });

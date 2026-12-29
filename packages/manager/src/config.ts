@@ -60,6 +60,24 @@ const networkHost = z
     if (problem) ctx.addIssue({ code: "custom", message: `"${host}" ${problem}` });
   });
 
+/** Addresses or networks, as a list or as text with commas, which is all an environment variable can hold. */
+const addressRanges = z.preprocess(
+  (v) => (typeof v === "string" ? v.split(/[\s,]+/).filter(Boolean) : v),
+  z
+    .array(
+      z.string().superRefine((range, ctx) => {
+        const [address, bits, ...rest] = range.split("/") as [string, string?, ...string[]];
+        const max = { 0: 0, 4: 32, 6: 128 }[isIP(address)]!;
+        if (max === 0 || rest.length > 0 || (bits !== undefined && !(/^\d{1,3}$/.test(bits) && Number(bits) <= max))) {
+          ctx.addIssue({ code: "custom", message: `"${range}" is not an address or a network such as 192.168.1.5 or 10.0.0.0/24` });
+        } else if (Number(bits) === 0) {
+          ctx.addIssue({ code: "custom", message: `"${range}" is every address there is, so anyone could pose as the proxy` });
+        }
+      }),
+    )
+    .min(1, "needs the address of your proxy"),
+);
+
 const configSchema = z.object({
   dataDir: z.string().min(1),
   listen: hostPort,
@@ -70,6 +88,10 @@ const configSchema = z.object({
   portRange,
   networkHost: networkHost.optional(),
   httpsPort: z.coerce.number().int().min(1).max(65535),
+  tls: z.enum(["internal", "files", "proxy"]),
+  tlsCert: z.string().min(1).optional(),
+  tlsKey: z.string().min(1).optional(),
+  trustedProxies: addressRanges.optional(),
   lanHost: z.string().min(1).optional(),
   podmanSocket: z.string().min(1),
   allowExec: flag,
@@ -88,6 +110,10 @@ export const ENV_KEYS = {
   portRange: "TC_PORT_RANGE",
   networkHost: "TC_NETWORK_HOST",
   httpsPort: "TC_HTTPS_PORT",
+  tls: "TC_TLS",
+  tlsCert: "TC_TLS_CERT",
+  tlsKey: "TC_TLS_KEY",
+  trustedProxies: "TC_TRUSTED_PROXIES",
   lanHost: "TC_LAN_HOST",
   podmanSocket: "TC_PODMAN_SOCKET",
   allowExec: "TC_ALLOW_EXEC",
@@ -137,6 +163,7 @@ export function loadConfig(opts: LoadConfigOptions = {}): Config {
     caddyPort: 8080,
     portRange: "41000-41999",
     httpsPort: 8443,
+    tls: "internal",
     podmanSocket: join(runtimeDir, "podman", "podman.sock"),
     allowExec: true,
   };
@@ -159,7 +186,10 @@ export function loadConfig(opts: LoadConfigOptions = {}): Config {
   }
 
   const merged = { ...defaults, ...fromFile, ...fromEnv };
-  for (const key of ["dataDir", "podmanSocket"] as const) {
+  const isSet = (key: keyof Config) => key in fromFile || key in fromEnv;
+  // The port of the proxy in front, which has its own and most likely the usual one.
+  if (merged.tls === "proxy" && !isSet("httpsPort")) merged.httpsPort = 443;
+  for (const key of ["dataDir", "podmanSocket", "tlsCert", "tlsKey"] as const) {
     if (typeof merged[key] === "string") merged[key] = resolve(expandHome(merged[key], home));
   }
 
@@ -169,14 +199,22 @@ export function loadConfig(opts: LoadConfigOptions = {}): Config {
     throw new Error(`Invalid configuration: ${detail}`);
   }
   const config = result.data;
+  const invalid = (message: string) => new Error(`Invalid configuration: ${message}`);
+  const named = (key: keyof Config) => `${key} (${ENV_KEYS[key]})`;
+  for (const [key, mode] of [["tlsCert", "files"], ["tlsKey", "files"], ["trustedProxies", "proxy"]] as const) {
+    if (config.tls === mode && !config[key]) throw invalid(`tls = "${mode}" needs ${named(key)}.`);
+    if (config.tls !== mode && config[key]) throw invalid(`${named(key)} only works with tls = "${mode}".`);
+  }
+  if (config.tls !== "internal" && !config.networkHost) throw invalid(`tls = "${config.tls}" needs ${named("networkHost")}.`);
   if (config.networkHost) {
-    const conflicts = (["publicUrl", "appDomain", "lanHost"] as const).filter((k) => k in fromFile || k in fromEnv);
+    const conflicts = (["publicUrl", "appDomain", "lanHost"] as const).filter(isSet);
     if (conflicts.length > 0) {
       throw new Error(
         `Invalid configuration: ${conflicts.join(", ")} can't be set together with networkHost, which decides every address. Remove ${conflicts.length > 1 ? "them" : "it"} from ${configFile} or the environment (${conflicts.map((k) => ENV_KEYS[k]).join(", ")}).`,
       );
     }
-    if (config.httpsPort === config.caddyPort) {
+    // A proxy may well use the same port on a machine of its own.
+    if (config.tls !== "proxy" && config.httpsPort === config.caddyPort) {
       throw new Error(`Invalid configuration: httpsPort and caddyPort are both ${config.httpsPort}; the HTTP port needs one of its own.`);
     }
     config.publicUrl = `https://${config.networkHost}${config.httpsPort === 443 ? "" : `:${config.httpsPort}`}`;

@@ -14,7 +14,9 @@
 
 # The manager UI, MCP endpoint and git server. With a LAN host, the manager adds a second route for it.
 http://localhost:8080 {
-	reverse_proxy 127.0.0.1:7700
+	reverse_proxy 127.0.0.1:7700 {
+		header_up X-Toolchest-Client-IP {client_ip}
+	}
 }
 
 # Hosts without an app route. Without this, Caddy answers them with an empty 200.

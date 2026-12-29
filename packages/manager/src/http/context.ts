@@ -15,6 +15,7 @@ import type { Db } from "../db/index.js";
 import type { PushHandler } from "../git/post-receive.js";
 import type { OAuthProvider } from "../oauth/provider.js";
 import type { TemplateRegistry } from "../templates/registry.js";
+import type { CertificateWatch } from "../tls/watch.js";
 import type { RepoStore } from "../git/repos.js";
 
 /** Long-lived objects every route can reach. */
@@ -36,6 +37,8 @@ export interface Deps {
   /** Headless Chromium for preview screenshots. */
   browser: BrowserPool;
   browserSessions: SessionStore;
+  /** Looks after a certificate the owner supplied. Null when there is none. */
+  certificate: CertificateWatch | null;
 }
 
 /** Hono env for the manager app. */

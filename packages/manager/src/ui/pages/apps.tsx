@@ -14,6 +14,7 @@ export function AppsPage({
   name,
   template = DEFAULT_TEMPLATE,
   empty = false,
+  warning,
 }: {
   apps: AppView[];
   templates: Template[];
@@ -23,9 +24,12 @@ export function AppsPage({
   /** The template chosen in the form. */
   template?: string | undefined;
   empty?: boolean;
+  /** Something about this server that needs the owner. */
+  warning?: string | null | undefined;
 }) {
   return (
     <Layout title="Apps" logoutCsrf={csrf}>
+      <ErrorNote message={warning ?? undefined} />
       <section class="card">
         <h1>Apps</h1>
         {apps.length === 0 ? (

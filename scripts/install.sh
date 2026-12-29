@@ -67,17 +67,14 @@ cd "$INSTALL_DIR"
 pnpm install --frozen-lockfile
 
 step "Reading config from $CONFIG_FILE"
-if [ -n "$NETWORK_HOST" ]; then
-  CONFIG_JSON="$(helper config-with "$NETWORK_HOST")" || fail "Nothing was changed."
-else
-  CONFIG_JSON="$(helper config)" || exit 1
-fi
+CONFIG_JSON="$(helper check ${NETWORK_HOST:+"$NETWORK_HOST"})" || fail "Nothing was changed."
 cfg() { node -e 'process.stdout.write(String(JSON.parse(process.argv[1])[process.argv[2]] ?? ""))' "$CONFIG_JSON" "$1"; }
 DATA_DIR="$(cfg dataDir)"
 PUBLIC_URL="$(cfg publicUrl)"
 HOST="$(cfg networkHost)"
 CADDY_PORTS=("$(cfg caddyPort)")
-[ -z "$HOST" ] || CADDY_PORTS=("$(cfg httpsPort)" "${CADDY_PORTS[@]}")
+TLS="$(cfg tls)"
+[ -z "$HOST" ] || [ "$TLS" = proxy ] || CADDY_PORTS=("$(cfg httpsPort)" "${CADDY_PORTS[@]}")
 # Caddy does not run as root, so the kernel decides whether it may use a low port.
 LOWEST_PORT="$(cat /proc/sys/net/ipv4/ip_unprivileged_port_start 2>/dev/null || echo 1024)"
 for port in "${CADDY_PORTS[@]}"; do
@@ -172,21 +169,37 @@ if [ -n "$HOST" ]; then
   WARNINGS="$(helper names)"
   if [ -n "$WARNINGS" ]; then
     printf '%s\n' "$WARNINGS"
-    echo "Other devices can't open App Toolchest until your DNS sends $HOST and *.$HOST to this machine."
+    WHERE="this machine"
+    [ "$TLS" != proxy ] || WHERE="your proxy"
+    echo "Other devices can't open App Toolchest until your DNS sends $HOST and *.$HOST to $WHERE."
     echo "How to do that: https://tmac1973.github.io/app-toolchest/lan-access"
+  elif [ "$TLS" = proxy ]; then
+    echo "$HOST and the names under it resolve."
   else
     echo "$HOST and the names under it lead to this machine."
   fi
-  CERTIFICATE="$(helper certificate)" || fail "See: journalctl --user -u $NAME-caddy -n 50"
-  cat <<EOF
+  if [ "$TLS" = internal ]; then
+    CERTIFICATE="$(helper certificate)" || fail "See: journalctl --user -u $NAME-caddy -n 50"
+    cat <<EOF
 
 Every device has to trust this server's certificate once.
   Get it from: $(tail -n1 <<<"$CERTIFICATE")
   How to:      $PUBLIC_URL/certificate
   SHA-256:     $(head -n1 <<<"$CERTIFICATE")
-
-Open these ports in the firewall, for your own network only: ${CADDY_PORTS[*]}
 EOF
+  fi
+  if [ "$TLS" = proxy ]; then
+    cat <<EOF
+
+Send $HOST and *.$HOST from your proxy to port ${CADDY_PORTS[0]} on this machine.
+  Examples: https://tmac1973.github.io/app-toolchest/lan-access#behind-your-own-proxy
+Everyone but the proxy ($(cfg trustedProxies)) gets a 403 there.
+
+If the proxy is on another machine, open the port in the firewall: ${CADDY_PORTS[0]}
+EOF
+  else
+    printf '\nOpen these ports in the firewall, for your own network only: %s\n' "${CADDY_PORTS[*]}"
+  fi
   if command -v firewall-cmd >/dev/null 2>&1; then
     printf '  sudo firewall-cmd --permanent%s && sudo firewall-cmd --reload\n' "$(printf ' --add-port=%s/tcp' "${CADDY_PORTS[@]}")"
   elif command -v ufw >/dev/null 2>&1; then

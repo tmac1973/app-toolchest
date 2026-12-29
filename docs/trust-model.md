@@ -54,7 +54,6 @@ Out of the box, only the machine itself can connect. [Network mode](./lan-access
 
 - Preview and live sites have no login of their own, and neither the preview's dev server nor its source code is private.
 - PocketBase's admin page (`/_/`) is reachable on both addresses of every app. It asks for the superuser login, which App Toolchest generates at random for each app.
-
 - A coding agent can connect from any device that reaches the server, once you approve it on the consent page.
 
 Use it only on a network where you trust the other devices, and don't expose it to the internet.
@@ -63,9 +62,15 @@ The older `lanHost` setting does the same over plain HTTP. There, anyone who can
 
 ### The certificate authority
 
-In network mode Caddy signs certificates with its own authority. A device that trusts it accepts any certificate the authority signs, for any website, not only for App Toolchest. Whoever gets the authority's private key could therefore pose as other sites to your devices. The key is in the data directory, under `caddy/data`, readable only by your user. It never leaves the server: the HTTP port and the certificate page hand out the public certificate alone.
+In network mode Caddy signs certificates with its own authority, unless you [supply a certificate](./lan-access#using-your-own-certificate) or use a proxy. A device that trusts it accepts any certificate the authority signs, for any website, not only for App Toolchest. Whoever gets the authority's private key could therefore pose as other sites to your devices. The key is in the data directory, under `caddy/data`, readable only by your user. It never leaves the server: the HTTP port and the certificate page hand out the public certificate alone.
 
 If the key may have leaked, stop both units, delete `<dataDir>/caddy/data`, run the installer again, and remove the old certificate from your devices.
+
+### Behind a proxy
+
+With `tls = "proxy"`, App Toolchest believes the addresses in `trustedProxies`. Whatever connects from there can say on whose behalf it does, and with that get around the limit on wrong passwords. List only the proxy itself, not your whole network. If the proxy runs on the same machine, every program on it counts as the proxy.
+
+### Caddy's admin API
 
 Caddy's admin API has no login at all. App Toolchest therefore refuses to start if `caddyAdmin` points at anything but this machine.
 

@@ -54,6 +54,8 @@ On a new install, create the admin account right away. Until you do, anyone on t
 
 ## Trusting the certificate
 
+This section is about the default. If you have a certificate already, see [Using your own certificate](#using-your-own-certificate).
+
 App Toolchest can't get a publicly trusted certificate for a name that exists only on your network. Instead, Caddy creates a certificate authority of its own on the first start and signs the certificates with it. Browsers warn about that until the device trusts the authority. You do it once per device; Caddy renews the certificates behind it without your help.
 
 1. On the device, open `http://toolchest.home.arpa:8080/ca.crt`. That is the authority's public certificate.
@@ -67,6 +69,129 @@ openssl x509 -noout -fingerprint -sha256 -in ~/.local/share/app-toolchest/caddy/
 ```
 
 The authority lives in the data directory. If you delete that, or move to a new machine without it, every device has to trust the new one.
+
+## Using your own certificate
+
+If you have a certificate that your devices already trust, nobody has to install anything. It could come from your office's authority, or from Let's Encrypt for a domain you own. It has to cover both the host and everything under it, for example `toolchest.example.com` and `*.toolchest.example.com`. Let's Encrypt issues wildcard certificates only through its DNS challenge.
+
+```toml
+networkHost = "toolchest.example.com"
+tls = "files"
+tlsCert = "/etc/ssl/toolchest/fullchain.pem"
+tlsKey = "/etc/ssl/toolchest/privkey.pem"
+```
+
+Then run `scripts/install.sh`. It checks that your user can read both files, that they belong together, and that the certificate is valid today for all the names. The certificate file should hold the whole chain, with the server's own certificate first. Without the chain some devices refuse it, and the installer can't tell.
+
+When you renew the certificate, just replace the files. The manager looks at them once a minute and has Caddy load the new ones, without a restart. If the new files don't work, the old certificate stays in use and the manager's home page says what is wrong. The page also warns you when a certificate has 14 days left.
+
+Certbot's files in `/etc/letsencrypt/live` are readable only by root, so copy them from a deploy hook and give the copies to the user App Toolchest runs as.
+
+## Behind your own proxy
+
+If a reverse proxy already handles HTTPS on your network, put App Toolchest behind it. The proxy needs a certificate for the host and the wildcard, and DNS has to send the names to the proxy.
+
+```toml
+networkHost = "toolchest.example.com"
+tls = "proxy"
+trustedProxies = ["192.168.1.5"]
+```
+
+`trustedProxies` holds the address the proxy connects from, or `127.0.0.1` if it runs on the same machine. App Toolchest then speaks plain HTTP on `caddyPort` (8080) and refuses everybody else with a 403. That includes `http://localhost:8080` on the server: always use the public address. Addresses are built for port 443; set `httpsPort` if your proxy uses another one.
+
+Traffic between the proxy and App Toolchest isn't encrypted, so keep the two on the same machine or on a network you trust. If they are on different machines, open port 8080 in the server's firewall for the proxy only.
+
+The proxy has to do a few things right:
+
+- pass on the original `Host`, which is how apps are told apart,
+- set `X-Forwarded-For`, which the login limit uses to tell people apart,
+- let WebSocket connections through, for live reload and the terminal,
+- pass answers on as they come, for logs and MCP,
+- allow large uploads, for git pushes.
+
+In these examples the server is `192.168.1.20`.
+
+### Caddy
+
+Caddy does all of that by itself:
+
+```
+toolchest.example.com, *.toolchest.example.com {
+	tls /etc/ssl/toolchest/fullchain.pem /etc/ssl/toolchest/privkey.pem
+	reverse_proxy 192.168.1.20:8080
+}
+```
+
+### nginx
+
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      '';
+}
+
+server {
+    listen 443 ssl;
+    server_name toolchest.example.com *.toolchest.example.com;
+
+    ssl_certificate     /etc/ssl/toolchest/fullchain.pem;
+    ssl_certificate_key /etc/ssl/toolchest/privkey.pem;
+
+    client_max_body_size 0;
+
+    location / {
+        proxy_pass http://192.168.1.20:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+    }
+}
+```
+
+The `map` block belongs in the `http` section, next to `server`.
+
+### Traefik
+
+A file for Traefik's file provider, with an entry point called `websecure` on port 443:
+
+```yaml
+http:
+  routers:
+    toolchest:
+      rule: "Host(`toolchest.example.com`) || HostRegexp(`^[a-z0-9-]+\\.toolchest\\.example\\.com$`)"
+      entryPoints: [websecure]
+      service: toolchest
+      tls: {}
+  services:
+    toolchest:
+      loadBalancer:
+        responseForwarding:
+          flushInterval: "-1"
+        servers:
+          - url: "http://192.168.1.20:8080"
+tls:
+  certificates:
+    - certFile: /etc/ssl/toolchest/fullchain.pem
+      keyFile: /etc/ssl/toolchest/privkey.pem
+```
+
+This is the rule syntax of Traefik 3. Traefik passes on the host, WebSockets and large uploads by itself, but it stops reading a request after 60 seconds. For big pushes over a slow line, raise `transport.respondingTimeouts.readTimeout` on the entry point.
+
+### Screenshots
+
+Agents look at previews with a headless browser on the server, which goes through your proxy like any visitor. The server therefore has to resolve the names and trust the proxy's certificate. If the certificate comes from a private authority, add that authority to the browser's list, using `certutil` from `libnss3-tools` (Debian, Ubuntu) or `nss-tools` (Fedora, Rocky Linux):
+
+```bash
+mkdir -p ~/.pki/nssdb
+certutil -d sql:$HOME/.pki/nssdb -A -t C,, -n office-ca -i office-ca.crt
+```
 
 ## Using port 443
 

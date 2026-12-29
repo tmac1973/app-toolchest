@@ -70,7 +70,7 @@ sudo dnf install nspr nss nss-util atk at-spi2-atk at-spi2-core dbus-libs libX11
 
 You don't need to install Caddy. The installer downloads the release pinned in [`deploy/caddy.pin`](https://github.com/tmac1973/app-toolchest/blob/main/deploy/caddy.pin) from Caddy's GitHub releases, checks its SHA-512, and puts it in `<dataDir>/bin/caddy`. That way every install runs the exact Caddy that CI tests, whatever your distribution ships.
 
-To use a Caddy you installed yourself instead, pass its path: `scripts/install.sh --caddy /usr/bin/caddy`. It has to be 2.7 or newer; the Caddy in Debian's and Ubuntu's own repositories (2.6) is too old.
+To use a Caddy you installed yourself instead, pass its path: `scripts/install.sh --caddy /usr/bin/caddy`. It has to be 2.7 or newer, or 2.8 if you run App Toolchest [behind a proxy](./lan-access#behind-your-own-proxy); the Caddy in Debian's and Ubuntu's own repositories (2.6) is too old.
 
 If a distribution package already runs a system-wide Caddy (`caddy.service`), turn it off with `sudo systemctl disable --now caddy`. Its admin API takes port 2019, which App Toolchest's Caddy needs. `scripts/check-deps.sh` warns you about this.
 
@@ -105,7 +105,7 @@ Defaults work for a single machine. To use App Toolchest from other devices as w
 scripts/install.sh --network toolchest.home.arpa
 ```
 
-[LAN access](./lan-access) explains what the name needs and how devices come to trust the server.
+[LAN access](./lan-access) explains what the name needs and how devices come to trust the server. If you have a certificate or a reverse proxy already, it shows how to use those instead.
 
 To change ports or the data directory, write `~/.config/app-toolchest/config.toml` and run the installer again. [Configuration](./configuration) lists every setting.
 
