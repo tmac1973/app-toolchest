@@ -3,7 +3,7 @@ import { isValidAppName, type agentApi, type Backend, type MountName } from "@to
 import { eq } from "drizzle-orm";
 import { audit } from "../audit.js";
 import type { Config } from "../config.js";
-import { open, randomToken, seal, sha256, type SecretKey } from "../crypto.js";
+import { open, randomPassword, randomToken, seal, sha256, type SecretKey } from "../crypto.js";
 import type { Db } from "../db/index.js";
 import { apps, type AppStatus } from "../db/schema.js";
 import { previewIndexFile } from "../git/post-receive.js";
@@ -138,7 +138,7 @@ export class AppService {
     // The columns are required, so apps on another backend get empty strings.
     const superuser =
       template.backend === "pocketbase"
-        ? { email: `admin@${name}.toolchest.local`, passwordEnc: seal(this.d.secretKey, randomToken(18)) }
+        ? { email: `admin@${name}.toolchest.local`, passwordEnc: seal(this.d.secretKey, randomPassword()) }
         : { email: "", passwordEnc: "" };
     try {
       this.d.db

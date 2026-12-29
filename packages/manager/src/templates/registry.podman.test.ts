@@ -145,7 +145,8 @@ describe("web-pocketbase container", () => {
       "all processes running",
       async () => {
         const s = StatusResponse.parse(await (await agent("/status")).json());
-        return s.processes.every((p) => p.state === "running") ? s : undefined;
+        // The boot sync starts Vite, and ends only once Vite answers.
+        return !s.currentJob && s.lastJob && s.processes.every((p) => p.state === "running") ? s : undefined;
       },
       30_000,
     );

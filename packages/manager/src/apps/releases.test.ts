@@ -327,6 +327,18 @@ describe("stopping a promote", () => {
     expect(existsSync(join(appPaths(deps.config.dataDir, APP).build, commits[0]!))).toBe(false);
   });
 
+  it("says the same when the cancel comes before the agent has the build", async () => {
+    agent.hang.add("build");
+    const abort = new AbortController();
+    const r = await releases.promote(APP, "test", "main", {
+      signal: abort.signal,
+      note: () => {},
+      step: (s) => void (s === "build" && abort.abort()),
+    });
+    expect(r).toMatchObject({ ok: false, failedAt: "build", error: "Cancelled.", promotion: { status: "cancelled" } });
+    expect(liveCommit()).toBeNull();
+  });
+
   it("an activation that finishes just before the cancel is recorded as live", async () => {
     agent.hang.add("activate");
     agent.onCancel = () => {

@@ -55,6 +55,15 @@ export function randomToken(bytes = 32): string {
   return randomBytes(bytes).toString("base64url");
 }
 
+/**
+ * A random password that is safe as a command-line argument. A base64url one
+ * starts with "-" once in 64 times, and `pocketbase superuser upsert` takes
+ * that for an option.
+ */
+export function randomPassword(): string {
+  return randomBytes(18).toString("hex");
+}
+
 /** SHA-256 hex digest, for storing bearer tokens and session ids. */
 export function sha256(value: string): string {
   return createHash("sha256").update(value).digest("hex");

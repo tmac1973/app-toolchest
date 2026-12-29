@@ -2,7 +2,6 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { BrowserPool } from "../browser/pool.js";
 import { SessionStore } from "../browser/sessions.js";
 import { writeFileSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { join } from "node:path";
 import { BackupService } from "../apps/backups.js";
@@ -14,6 +13,7 @@ import { UpgradeService } from "../apps/upgrade.js";
 import { FailureLimiter } from "../auth/rate-limit.js";
 import { loadConfig, type Config } from "../config.js";
 import { openDb } from "../db/index.js";
+import { canBind } from "../apps/ports.js";
 import { apps as appsTable } from "../db/schema.js";
 import { JobService } from "../jobs/service.js";
 import { PushHandler } from "../git/post-receive.js";
@@ -26,25 +26,30 @@ import { CaddyAdmin, renderHostCaddyfile } from "../routing/caddy.js";
 import { createRuntime } from "../runtime/index.js";
 import { TemplateRegistry } from "../templates/registry.js";
 
-export async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = createServer();
-    srv.once("error", reject);
-    srv.listen(0, "127.0.0.1", () => {
-      const port = (srv.address() as AddressInfo).port;
-      srv.close(() => resolve(port));
-    });
-  });
-}
+/** This file's number among the test files that run right now, from 1. */
+const slot = Number(process.env.VITEST_POOL_ID ?? 1) % 100;
+let nextPort = 0;
 
 /**
- * App ports for this test file. Files run in parallel with separate DBs, so
- * each needs its own block or two stacks hand out the same port. Workers that
- * run together have nearby pids. The blocks stay below the kernel's ephemeral
- * range (32768 and up), where any outgoing connection could hold a port.
+ * A port for something a test starts itself. Test files run in parallel, so
+ * each has its own block: a port the kernel picks and we release again can be
+ * picked for another file too, and two Caddys share a port without an error,
+ * each answering some of the other's requests with a 404. The blocks stay below
+ * the kernel's ephemeral range (32768 and up), where any outgoing connection
+ * could hold a port.
  */
+export async function freePort(): Promise<number> {
+  const block = 10000 + slot * 100;
+  while (nextPort < 100) {
+    const port = block + nextPort++;
+    if (await canBind(port)) return port;
+  }
+  throw new Error(`no free port left in ${block}-${block + 99}`);
+}
+
+/** App ports for this test file: separate DBs would hand out the same port, so each file has a block here too. */
 export function testPortRange(): string {
-  const block = 20000 + (process.pid % 120) * 100;
+  const block = 20000 + slot * 100;
   return `${block}-${block + 99}`;
 }
 

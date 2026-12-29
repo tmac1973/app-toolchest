@@ -167,8 +167,10 @@ export class ReleaseService {
       }
       // A cancelled activation that still failed could not put live back; that must not look like a clean cancel.
       const stuck = (step as PromoteStep) === "activate" && job.signal.aborted && last?.status === "failed";
-      const reason = stuck ? `Cancelled, but ${last?.error}` : (err as Error).message;
-      return this.fail(app, actor, promotionId, step, reason, last, job.signal.aborted && !stuck);
+      const cancelled = job.signal.aborted && !stuck;
+      // Depending on when the cancel came, `err` may be the signal's own "This operation was aborted".
+      const reason = stuck ? `Cancelled, but ${last?.error}` : cancelled ? "Cancelled." : (err as Error).message;
+      return this.fail(app, actor, promotionId, step, reason, last, cancelled);
     } finally {
       rmSync(buildDir, { recursive: true, force: true, maxRetries: 3 });
     }
