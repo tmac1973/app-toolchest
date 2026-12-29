@@ -16,10 +16,12 @@ After changing the file, run `scripts/install.sh` again. It re-reads the config,
 | `listen` | `TC_LISTEN` | `127.0.0.1:7700` | Where the manager listens. Caddy proxies to it, so keep it on loopback. |
 | `publicUrl` | `TC_PUBLIC_URL` | `http://localhost:8080` | The URL you open in a browser. It is also the OAuth issuer that MCP clients use, and the origin the web terminal accepts. |
 | `appDomain` | `TC_APP_DOMAIN` | `localhost` | Apps are served at `<app>.<appDomain>` and `<app>-preview.<appDomain>`. |
-| `caddyPort` | `TC_CADDY_PORT` | `8080` | The HTTP port of the host Caddy, for the manager and every app. |
+| `caddyPort` | `TC_CADDY_PORT` | `8080` | The HTTP port of the host Caddy, for the manager and every app. In network mode it only hands out the certificate and redirects to HTTPS. |
 | `caddyAdmin` | `TC_CADDY_ADMIN` | `http://127.0.0.1:2019` | The host Caddy's admin API. The manager adds and removes app routes through it. It must be on this machine (`localhost`, `127.x.x.x` or `[::1]`), because that API has no login. |
 | `portRange` | `TC_PORT_RANGE` | `41000-41999` | Host ports for app containers, three per app (preview, live, agent), all bound to `127.0.0.1`. |
-| `lanHost` | `TC_LAN_HOST` | not set | A host name for reaching the UI and apps from other devices. Setting it also makes Caddy listen on all interfaces. See [LAN access](./lan-access). |
+| `networkHost` | `TC_NETWORK_HOST` | not set | A DNS name for this machine. Setting it turns on [network mode](./lan-access): Caddy listens on all interfaces and serves everything over HTTPS under this name. It decides `publicUrl` and `appDomain`, so those two can't be set beside it. |
+| `httpsPort` | `TC_HTTPS_PORT` | `8443` | The HTTPS port in network mode. With `443`, addresses have no port, but the system has to [allow it](./lan-access#using-port-443). |
+| `lanHost` | `TC_LAN_HOST` | not set | The older way to reach App Toolchest from other devices, over plain HTTP. Use `networkHost` instead. See [LAN access](./lan-access#the-older-way-plain-http). |
 | `podmanSocket` | `TC_PODMAN_SOCKET` | `$XDG_RUNTIME_DIR/podman/podman.sock` | The rootless Podman API socket. The installer turns on `podman.socket`, which creates it. |
 | `allowExec` | `TC_ALLOW_EXEC` | `true` | Whether there is shell access to app containers. `false` removes the `app_exec` tool and the web terminal. Clients still run code by pushing it: see the [trust model](./trust-model#switching-off-shell-access). The environment variable takes `true`, `false`, `1` or `0`. |
 
@@ -33,10 +35,10 @@ dataDir = "/srv/toolchest"
 caddyPort = 8081
 caddyAdmin = "http://127.0.0.1:2020"
 portRange = "45000-45999"
-lanHost = "toolchest.lan"
+publicUrl = "http://localhost:8081"
 ```
 
-When you change `caddyPort` or `caddyAdmin`, change `publicUrl` to match (here `http://localhost:8081`). Existing MCP connections then need to authenticate again, because the OAuth issuer has changed.
+When you change `caddyPort`, change `publicUrl` to match, as here. In network mode there is nothing to match, because the addresses follow from `networkHost` and `httpsPort`. Either way, existing MCP connections need to authenticate again when the public address changes, because it is the OAuth issuer. Running apps get a new container on the next start of the manager, with the same data, so that live reload uses the new port.
 
 ## A second install on the same machine
 

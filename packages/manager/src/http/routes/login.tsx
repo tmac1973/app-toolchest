@@ -1,4 +1,5 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { addressesOf } from "../../addresses.js";
 import { hashPassword, verifyPassword } from "../../auth/password.js";
 import { createSession, deleteSession } from "../../auth/session.js";
 import { audit } from "../../audit.js";
@@ -17,13 +18,18 @@ function getDummyHash(): Promise<string> {
   return dummyHash;
 }
 
+/** Whether to tell visitors about the certificate they may have to trust. */
+function hasOwnCertificate(c: Context<AppEnv>): boolean {
+  return addressesOf(c.var.deps.config).certificate !== null;
+}
+
 export const loginRoutes = new Hono<AppEnv>();
 
 loginRoutes.get("/login", (c) => {
   if (!adminExists(c.var.deps.db)) return c.redirect("/setup");
   const next = safeNext(c.req.query("next"));
   if (c.var.session) return c.redirect(next);
-  return c.html(<LoginPage csrf={c.var.csrfToken} next={next} />);
+  return c.html(<LoginPage certificate={hasOwnCertificate(c)} csrf={c.var.csrfToken} next={next} />);
 });
 
 loginRoutes.post("/login", async (c) => {
@@ -37,7 +43,7 @@ loginRoutes.post("/login", async (c) => {
 
   if (loginLimiter.isBlocked(ip)) {
     return c.html(
-      <LoginPage csrf={c.var.csrfToken} next={next} error="Too many failed attempts. Wait a minute and try again." />,
+      <LoginPage certificate={hasOwnCertificate(c)} csrf={c.var.csrfToken} next={next} error="Too many failed attempts. Wait a minute and try again." />,
       429,
     );
   }
@@ -50,7 +56,7 @@ loginRoutes.post("/login", async (c) => {
   if (!userOk || !passOk) {
     loginLimiter.recordFailure(ip);
     audit(db, "anonymous", "admin.login_failed", undefined, { ip });
-    return c.html(<LoginPage csrf={c.var.csrfToken} next={next} error="Wrong username or password." />, 401);
+    return c.html(<LoginPage certificate={hasOwnCertificate(c)} csrf={c.var.csrfToken} next={next} error="Wrong username or password." />, 401);
   }
 
   loginLimiter.reset(ip);

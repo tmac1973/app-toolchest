@@ -24,6 +24,7 @@ describe("loadConfig", () => {
       appDomain: "localhost",
       caddyAdmin: "http://127.0.0.1:2019",
       caddyPort: 8080,
+      httpsPort: 8443,
       portRange: { start: 41000, end: 41999 },
       podmanSocket: "/run/user/1000/podman/podman.sock",
       allowExec: true,
@@ -81,5 +82,41 @@ describe("loadConfig", () => {
   it("splits the listen address", () => {
     const c = loadConfig({ env: {}, home, configFile: missingFile });
     expect(listenAddress(c)).toEqual({ hostname: "127.0.0.1", port: 7700 });
+  });
+});
+
+describe("networkHost", () => {
+  const load = (env: Record<string, string>, toml?: string) =>
+    loadConfig({ env, home, configFile: toml === undefined ? missingFile : tomlFile(toml) });
+
+  it("decides the public address", () => {
+    expect(load({ TC_NETWORK_HOST: "Box.Home.Arpa" })).toMatchObject({
+      networkHost: "box.home.arpa",
+      publicUrl: "https://box.home.arpa:8443",
+      appDomain: "box.home.arpa",
+    });
+    expect(load({}, 'networkHost = "192.168.1.20.nip.io"\nhttpsPort = 443\n').publicUrl).toBe("https://192.168.1.20.nip.io");
+  });
+
+  it.each([
+    ["192.168.1.20", /is an address/],
+    ["fd00::1", /is an address/],
+    ["box", /needs a dot/],
+    ["box.localhost", /leave networkHost out/],
+    ["box.local", /mDNS/],
+    ["https://box.lan", /not a DNS name/],
+    ["box.lan:8443", /not a DNS name/],
+    ["box .lan", /not a DNS name/],
+    ['a.b"}', /not a DNS name/],
+  ])("refuses %s", (host, message) => {
+    expect(() => load({ TC_NETWORK_HOST: host })).toThrow(message);
+  });
+
+  it("refuses the settings it replaces, wherever they come from", () => {
+    expect(() => load({ TC_NETWORK_HOST: "box.lan", TC_LAN_HOST: "box.lan" })).toThrow(/lanHost can't be set together/);
+    expect(() => load({ TC_NETWORK_HOST: "box.lan" }, 'publicUrl = "http://localhost:8080"\nappDomain = "localhost"\n')).toThrow(
+      /publicUrl, appDomain can't be set together with networkHost.*TC_PUBLIC_URL, TC_APP_DOMAIN/,
+    );
+    expect(() => load({ TC_NETWORK_HOST: "box.lan", TC_CADDY_PORT: "8443" })).toThrow(/both 8443/);
   });
 });

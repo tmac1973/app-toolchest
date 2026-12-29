@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { chromiumArgs } from "../browser/network.js";
 import { BrowserPool } from "../browser/pool.js";
 import { SessionStore } from "../browser/sessions.js";
 import { writeFileSync } from "node:fs";
@@ -87,7 +88,7 @@ export function makeDeps(env: Record<string, string> = {}, templates = new Templ
   const upgrades = new UpgradeService({ db, dataDir: config.dataDir, repos, apps, backups, jobs, pushes, runtime, templates });
   const exports = new ExportService({ db, dataDir: config.dataDir, repos, apps, backups, runtime, templates });
   return {
-    browser: new BrowserPool({ idleMs: 5_000 }),
+    browser: new BrowserPool({ idleMs: 5_000, args: () => chromiumArgs(config) }),
     browserSessions: new SessionStore(),
     config,
     db,

@@ -1,3 +1,4 @@
+import type { AppLocks } from "./locks.js";
 import { containerName } from "./paths.js";
 import type { AppService } from "./service.js";
 import type { UpgradeService } from "./upgrade.js";
@@ -47,6 +48,13 @@ export async function reconcile(
       log(`${app.name}: interrupted deletion, marked as error`);
       continue;
     }
+    try {
+      if (await service.undoInterruptedMove(app.name)) log(`${app.name}: interrupted change of public port undone`);
+    } catch (err) {
+      report.failed.push({ name: app.name, error: (err as Error).message });
+      log(`${app.name}: could not undo a change of public port: ${(err as Error).message}`);
+      continue;
+    }
     if (app.status !== "running") continue;
 
     const info = await runtime.inspect(containerName(app.name)).catch(() => null);
@@ -75,4 +83,26 @@ export async function reconcile(
     log(`could not sync Caddy routes: ${(err as Error).message}`);
   }
   return report;
+}
+
+/**
+ * Give running apps a container for the port browsers use now, one app at a
+ * time and under its lock, so no promote or backup runs meanwhile. Stopped
+ * apps get theirs when they are started. Call it after recovery has ended:
+ * that holds the locks of interrupted promotes until then.
+ */
+export async function moveToPublicPort(
+  service: AppService,
+  locks: AppLocks,
+  log: (line: string) => void = (l) => console.info(`[reconcile] ${l}`),
+): Promise<void> {
+  for (const { name } of service.list()) {
+    await locks
+      .run(name, async () => {
+        if (!(await service.needsMove(name))) return;
+        log(`${name}: moving to the new public port`);
+        await service.start(name, "system");
+      })
+      .catch((err: unknown) => log(`${name}: could not move to the new public port: ${(err as Error).message}`));
+  }
 }

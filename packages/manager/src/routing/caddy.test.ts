@@ -184,4 +184,17 @@ describe("renderHostCaddyfile", () => {
     const text = renderHostCaddyfile(cfg(), { persist: false });
     expect(text).toContain("persist_config off");
   });
+
+  it("in network mode listens everywhere, signs for the host and never proxies plain HTTP", () => {
+    const text = renderHostCaddyfile(cfg({ TC_NETWORK_HOST: "box.lan", TC_DATA_DIR: "/srv/tc data" }));
+    expect(text).not.toContain("default_bind");
+    expect(text).toContain("box.lan:8443, *.box.lan:8443 {\n\ttls {\n\t\tissuer internal");
+    expect(text).toContain('storage file_system "/srv/tc data/caddy/data/caddy"');
+    expect(text).toContain("skip_install_trust");
+    const http = text.slice(text.indexOf("http://:8080 {"));
+    expect(http).not.toContain("reverse_proxy");
+    expect(http).toContain("redir @localhost https://box.lan:8443{uri} 307");
+    const standard = renderHostCaddyfile(cfg({ TC_NETWORK_HOST: "box.lan", TC_HTTPS_PORT: "443" }));
+    expect(standard).toContain("redir @localhost https://box.lan{uri} 307");
+  });
 });

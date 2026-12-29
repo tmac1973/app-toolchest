@@ -35,7 +35,7 @@ export function SetupPage({ csrf, error, username }: { csrf: string; error?: str
   );
 }
 
-export function LoginPage({ csrf, next, error }: { csrf: string; next: string; error?: string }) {
+export function LoginPage({ csrf, next, error, certificate }: { csrf: string; next: string; error?: string; certificate: boolean }) {
   return (
     <Layout title="Log in">
       <section class="card narrow">
@@ -54,6 +54,11 @@ export function LoginPage({ csrf, next, error }: { csrf: string; next: string; e
           </label>
           <button type="submit">Log in</button>
         </form>
+        {certificate && (
+          <p class="muted">
+            Browser warning about this server? <a href="/certificate">Trust its certificate</a>.
+          </p>
+        )}
       </section>
     </Layout>
   );

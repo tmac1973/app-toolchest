@@ -26,8 +26,17 @@ import { Demuxer, LineSplitter } from "./demux.js";
 interface InspectResponse {
   Name: string;
   State: { Status: string; StartedAt?: string; ExitCode?: number };
-  Config?: { Labels?: Record<string, string> | null };
-  HostConfig?: { PortBindings?: Record<string, { HostIp: string; HostPort: string }[] | null> | null };
+  /** The image's id, which stays the same when its tag moves to a newer build. */
+  Image: string;
+  Config?: { Labels?: Record<string, string> | null; Env?: string[] | null };
+  HostConfig?: {
+    PortBindings?: Record<string, { HostIp: string; HostPort: string }[] | null> | null;
+    Memory?: number;
+    CpuQuota?: number;
+    CpuPeriod?: number;
+    NanoCpus?: number;
+  };
+  Mounts?: { Type: string; Source: string; Destination: string; RW: boolean }[] | null;
 }
 
 interface ExecInspect {
@@ -159,6 +168,33 @@ export class PodmanRuntime implements ContainerRuntime {
     });
     if (status === 404 || !data) return null;
     return parseInspect(data);
+  }
+
+  async spec(name: string): Promise<ContainerSpec | null> {
+    const { status, data } = await this.client.json<InspectResponse>("GET", `/containers/${enc(name)}/json`, {
+      ok: [200, 404],
+    });
+    if (status === 404 || !data) return null;
+    const { ports, labels } = parseInspect(data);
+    const { Memory: memory, CpuQuota: quota, CpuPeriod: period, NanoCpus: nano } = data.HostConfig ?? {};
+    const cpus = nano ? nano / 1e9 : quota && period && quota > 0 ? quota / period : undefined;
+    return {
+      name: data.Name.replace(/^\//, ""),
+      image: data.Image,
+      env: Object.fromEntries(
+        (data.Config?.Env ?? []).map((e) => {
+          const eq = e.indexOf("=");
+          return eq === -1 ? [e, ""] : [e.slice(0, eq), e.slice(eq + 1)];
+        }),
+      ),
+      binds: (data.Mounts ?? [])
+        .filter((m) => m.Type === "bind")
+        .map((m) => ({ hostPath: m.Source, containerPath: m.Destination, ...(m.RW ? {} : { readOnly: true }) })),
+      ports,
+      labels,
+      ...(memory ? { memoryMb: Math.round(memory / 1024 / 1024) } : {}),
+      ...(cpus ? { cpus } : {}),
+    };
   }
 
   async list(labels: Record<string, string> = {}): Promise<string[]> {

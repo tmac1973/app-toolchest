@@ -99,9 +99,17 @@ The install directory is the checkout you ran the script from, so don't delete i
 
 ## Configuration
 
-Defaults work for a single machine. To change ports, the data directory or the LAN host, write `~/.config/app-toolchest/config.toml` and run the installer again. [Configuration](./configuration) lists every setting.
+Defaults work for a single machine. To use App Toolchest from other devices as well, install it with a host name:
 
-Without `lanHost`, Caddy listens on `127.0.0.1` only. Nothing is reachable from other machines.
+```bash
+scripts/install.sh --network toolchest.home.arpa
+```
+
+[LAN access](./lan-access) explains what the name needs and how devices come to trust the server.
+
+To change ports or the data directory, write `~/.config/app-toolchest/config.toml` and run the installer again. [Configuration](./configuration) lists every setting.
+
+Without a host name, Caddy listens on `127.0.0.1` only. Nothing is reachable from other machines.
 
 ## Day to day
 
@@ -146,4 +154,4 @@ Without `--purge`, running `scripts/install.sh` again picks everything up where 
 - **`Chromium is missing shared libraries`**: install the packages the message lists (the same lists are above), then run `scripts/check-deps.sh --browser` to check again.
 - **The manager won't start**: `journalctl --user -u app-toolchest -n 50`. A port in use is the usual cause; change `listen`, `caddyPort` or `caddyAdmin`.
 - **Apps answer "No app here"**: the manager re-adds routes when it starts, so `systemctl --user restart app-toolchest` fixes routes lost some other way.
-- **Changed `caddyPort` or `lanHost`**: run the installer again. It rewrites the Caddyfile and clears Caddy's autosaved config so the change takes effect.
+- **Changed `caddyPort`, `httpsPort` or `networkHost`**: run the installer again. It rewrites the Caddyfile and clears Caddy's autosaved config so the change takes effect.

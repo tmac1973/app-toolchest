@@ -8,6 +8,8 @@ export function ConsentPage(p: {
   clientId: string;
   redirectUri: string;
   apps: string[];
+  /** Whether this server can only be reached from its own machine. */
+  localOnly: boolean;
   current: ClientGrants;
   /** What an earlier client with the same name was allowed. */
   earlier?: { grants: ClientGrants; lastUsedAt: Date | null } | null;
@@ -70,10 +72,12 @@ export function ConsentPage(p: {
               </button>
             </div>
           )}
-          <p class="muted small">
-            MCP connections work from this machine only (the manager answers OAuth on localhost). Using it from another
-            computer needs HTTPS, which is not set up in this version.
-          </p>
+          {p.localOnly && (
+            <p class="muted small">
+              MCP connections work from this machine only, because the manager answers on localhost. To connect from another
+              computer, turn on network mode.
+            </p>
+          )}
           <div class="actions">
             <button type="submit" name="decision" value="approve">
               Approve

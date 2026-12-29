@@ -44,7 +44,7 @@ The full documentation is at **<https://tmac1973.github.io/app-toolchest/>**. Th
 - [Getting started](docs/getting-started.md): from nothing to a first app
 - [Installing](docs/install.md): prerequisites, configuration, updates, uninstall
 - [Connecting a coding harness](docs/connect-harness.md): Claude Code, other MCP clients, grants, auditing
-- [LAN access](docs/lan-access.md): reaching the UI and apps from other devices
+- [LAN access](docs/lan-access.md): reaching the UI and apps from other devices over HTTPS
 - [Configuration](docs/configuration.md): every setting
 - [Trust model](docs/trust-model.md): what a connected agent can do, and what the container does and does not protect
 - The templates [web-pocketbase](docs/templates/web-pocketbase.md), [static](docs/templates/static.md) and [node-sqlite](docs/templates/node-sqlite.md): what's in an app

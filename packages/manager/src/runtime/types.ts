@@ -114,6 +114,8 @@ export interface ContainerRuntime {
   remove(name: string): Promise<void>;
   /** Returns null if the container does not exist. */
   inspect(name: string): Promise<ContainerInfo | null>;
+  /** What `createContainer` would need to make this container again, or null if it does not exist. */
+  spec(name: string): Promise<ContainerSpec | null>;
   /** Names of containers with all of the given labels. */
   list(labels?: Record<string, string>): Promise<string[]>;
 

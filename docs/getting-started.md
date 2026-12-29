@@ -54,7 +54,7 @@ pnpm check-audit blockfall
 
 ## Next
 
-- [Configuration](./configuration): ports, data directory, LAN host.
+- [Configuration](./configuration): ports, data directory, network mode.
 - The templates [web-pocketbase](./templates/web-pocketbase), [static](./templates/static) and [node-sqlite](./templates/node-sqlite): what's in an app and how it runs.
 - [Bringing an existing project](./import-a-project): push code you already have, with its history.
 - [Exporting an app](./export): run a finished app on another machine, without App Toolchest.

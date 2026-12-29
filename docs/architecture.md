@@ -41,7 +41,7 @@ App Toolchest has four moving parts: a manager, a host Caddy, one container per 
 - **SQLite.** Apps, ports, tokens, OAuth clients and grants, promotions, backups, jobs and the audit log, through Drizzle.
 - **Upgrades.** An app moves to a newer template version only when the owner asks for it in the web UI. The upgrade job stops the container, copies the app's files, renames the old container to `tc-old-<app>` and creates a new one with the same ports, directories and secrets. Once the new one is healthy, its version is stored and the old container and the copy are removed. Any failure before that point puts both back.
 - **Exports.** An [export](./export) builds the live commit in a container of the app's template image, puts the result into a small image from the template's `export/` directory, starts that once to check it, and packs it with a Compose file and a README. The app's own container isn't involved, apart from the backup when data is included. Bundles are in `<dataDir>/exports/<app>/`, one per app.
-- **Reconcile.** On start, interrupted upgrades are finished if the new version was already stored and undone otherwise. Then containers that should run are started and Caddy's routes are re-synced, so a reboot or a Caddy restart heals itself.
+- **Reconcile.** On start, interrupted upgrades are finished if the new version was already stored and undone otherwise. Then containers that should run are started and Caddy's routes are re-synced, so a reboot or a Caddy restart heals itself. Last, running apps whose container was made for another public port get a new one with the same image and settings. The old container waits as `tc-moved-<app>` until the new one is healthy. If the manager stops in between, the next start puts it back and tries again.
 
 The manager talks to Podman through its REST API socket (`$XDG_RUNTIME_DIR/podman/podman.sock`) and to Caddy through its admin API.
 
@@ -49,7 +49,9 @@ Every address the manager hands out or answers on, from an app's URL to the OAut
 
 ## Host Caddy
 
-One Caddy for the whole host, started from a generated Caddyfile and changed at runtime through the admin API. It routes `localhost` to the manager and `<app>.localhost` / `<app>-preview.localhost` to each app's live and preview ports. Without a LAN host it listens on loopback only.
+One Caddy for the whole host, started from a generated Caddyfile and changed at runtime through the admin API. It routes `localhost` to the manager and `<app>.localhost` / `<app>-preview.localhost` to each app's live and preview ports. By default it listens on loopback only.
+
+In [network mode](./lan-access) it listens on every interface and serves `<host>`, `<app>.<host>` and `<app>-preview.<host>` over HTTPS. Its internal issuer signs two certificates, one for the host and one for `*.<host>`, and app routes use the second, so creating an app needs no new certificate. The HTTP port only redirects and serves the authority's certificate. The headless browser resolves these names to loopback itself and accepts certificates by the key of the authority's current intermediate, which it reads from a verified handshake before each use.
 
 ## App containers
 
