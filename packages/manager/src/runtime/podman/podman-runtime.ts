@@ -1,12 +1,14 @@
-import { createReadStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { lstat, readdir, readlink } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pack, type Pack } from "tar-stream";
 import {
   MANAGED_LABEL,
   RuntimeError,
+  type BuildOptions,
   type ContainerInfo,
   type ContainerRuntime,
   type ContainerSpec,
@@ -49,12 +51,13 @@ export class PodmanRuntime implements ContainerRuntime {
 
   // ---- images ----
 
-  async buildImage(contextDir: string, tag: string, onLog?: (line: string) => void): Promise<void> {
+  async buildImage(contextDir: string, tag: string, onLog?: (line: string) => void, opts: BuildOptions = {}): Promise<void> {
     const tar = await packDirectory(contextDir);
     const res = await this.client.raw("POST", "/build", {
-      query: { t: tag, dockerfile: "Containerfile", rm: true, layers: true },
+      query: { t: tag, dockerfile: "Containerfile", rm: true, forcerm: true, layers: !opts.once, ...(opts.args ? { buildargs: JSON.stringify(opts.args) } : {}) },
       body: Readable.from(tar),
       contentType: "application/x-tar",
+      ...(opts.signal ? { signal: opts.signal } : {}),
     });
     const error = await consumeJsonStream(res.body, onLog);
     if (res.status !== 200 || error) {
@@ -63,6 +66,15 @@ export class PodmanRuntime implements ContainerRuntime {
     if (!(await this.imageExists(tag))) {
       throw new RuntimeError(500, `Image build for ${tag} finished but the image does not exist`);
     }
+  }
+
+  async saveImage(ref: string, file: string, signal?: AbortSignal): Promise<void> {
+    const res = await this.client.raw("GET", `/images/${encodeURIComponent(ref)}/get`, {
+      query: { format: "docker-archive" },
+      ...(signal ? { signal } : {}),
+    });
+    if (res.status !== 200) throw new RuntimeError(res.status, `Saving ${ref} failed: ${await readText(res.body)}`);
+    await pipeline(res.body, createWriteStream(file, { mode: 0o600 }));
   }
 
   async imageExists(ref: string): Promise<boolean> {
@@ -109,6 +121,8 @@ export class PodmanRuntime implements ContainerRuntime {
       })),
     };
     if (spec.command) body.command = spec.command;
+    if (spec.entrypoint) body.entrypoint = spec.entrypoint;
+    if (spec.offline) body.netns = { nsmode: "none" };
     const limits: Record<string, unknown> = {};
     if (spec.memoryMb) limits.memory = { limit: spec.memoryMb * 1024 * 1024 };
     if (spec.cpus) limits.cpu = { quota: Math.round(spec.cpus * 100_000), period: 100_000 };
@@ -134,7 +148,7 @@ export class PodmanRuntime implements ContainerRuntime {
 
   async remove(name: string): Promise<void> {
     await this.client.json("DELETE", `/containers/${enc(name)}`, {
-      query: { force: true, timeout: 5 },
+      query: { force: true, timeout: 5, v: true },
       ok: [200, 204, 404],
     });
   }

@@ -10,6 +10,7 @@ import { createOAuthApp, isOAuthPath } from "../oauth/mount.js";
 import type { AppEnv, Deps } from "./context.js";
 import { csrfMiddleware, sessionMiddleware } from "./middleware/session.js";
 import { appRoutes } from "./routes/apps.js";
+import { exportRoutes } from "./routes/exports.js";
 import { connectionRoutes } from "./routes/connections.js";
 import { consentRoutes } from "./routes/consent.js";
 import { infoRoutes } from "./routes/info.js";
@@ -66,6 +67,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   app.route("/", terminalWsRoutes(ws.upgradeWebSocket));
   app.route("/", logsSseRoutes);
 
+  app.route("/", exportRoutes);
   app.route("/", appRoutes);
 
   app.onError((err, c) => {

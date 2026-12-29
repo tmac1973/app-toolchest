@@ -140,7 +140,7 @@ describe("copying live data to preview", () => {
   it("is offered only where preview and live have separate data", async () => {
     const view = { ...deps.apps.get("alpha")!, status: "running" as const };
     const page = async (splitData: boolean) => {
-      const live = { promotions: [], backups: [], backupsLive: true, splitData };
+      const live = { promotions: [], backups: [], backupsLive: true, splitData, exported: null };
       const ui = new Hono().get("/", (c) => c.html(AppDetailPage({ app: view, csrf: "c", shell: true, live })));
       return (await ui.request("/")).text();
     };

@@ -1,4 +1,5 @@
 import type { BackupView } from "../../apps/backups.js";
+import type { ExportView } from "../../apps/export.js";
 import type { PromotionView } from "../../apps/releases.js";
 import { canCancel, isActive, type JobView } from "../../jobs/service.js";
 import { isBusy, type AppView } from "../../apps/service.js";
@@ -57,6 +58,7 @@ const JOB_NAMES: Record<JobView["type"], string> = {
   exec: "Command",
   upgrade: "Upgrade",
   "copy-data": "Copy to preview",
+  export: "Export",
 };
 
 function progress(job: JobView): string {
@@ -293,6 +295,8 @@ export interface LiveSection {
   backupsLive: boolean;
   /** Whether there is data, and preview and live each have their own. */
   splitData: boolean;
+  /** The bundle made last, if it is still there. */
+  exported: ExportView | null;
 }
 
 function size(bytes: number | null): string {
@@ -494,6 +498,48 @@ function PreviewDataCard({ app, csrf }: { app: AppView; csrf: string }) {
   );
 }
 
+function ExportCard({ app, csrf, exported }: { app: AppView; csrf: string; exported: ExportView | null }) {
+  return (
+    <section class="card">
+      <h2>Export</h2>
+      <p class="muted">
+        Makes one file that runs the live version on any machine with Docker or Podman, without App Toolchest: a
+        container image, a <code>compose.yaml</code> and a README.
+      </p>
+      {exported && (
+        <p>
+          <a href={`/apps/${app.name}/exports/${exported.file}`} download={exported.file}>
+            {exported.file}
+          </a>{" "}
+          <span class="muted">
+            ({size(exported.size)}, {fmt(exported.createdAt)}). A new export replaces it.
+          </span>
+        </p>
+      )}
+      <form method="post" action={`/apps/${app.name}/export`}>
+        <input type="hidden" name="_csrf" value={csrf} />
+        {hasData(app) && (
+          <>
+            <label class="check">
+              <input type="checkbox" name="data" value="yes" disabled={app.status !== "running" || !app.liveCommit} /> Include
+              live data
+            </label>
+            <p class="muted">
+              With data, the file holds all records, uploads, user accounts and password hashes
+              {app.backend === "sqlite" && ", and any secret the app itself stored"}. Keep it as safe as the app.
+              {app.status !== "running" && " Start the app to include data."}
+            </p>
+          </>
+        )}
+        <button type="submit" class="secondary" disabled={!app.liveCommit}>
+          Export live version
+        </button>
+        {!app.liveCommit && <p class="muted">Promote the app first; an export is always of the live version.</p>}
+      </form>
+    </section>
+  );
+}
+
 /** For an app that was created empty, until the first push. */
 function FirstPushCard({ app }: { app: AppView }) {
   return (
@@ -628,6 +674,7 @@ export function AppDetailPage({
       {git && !busy && <GitCard app={app} csrf={csrf} git={git} />}
       {live && !busy && hasData(app) && <BackupsCard app={app} csrf={csrf} live={live} />}
       {live?.splitData && app.status === "running" && <PreviewDataCard app={app} csrf={csrf} />}
+      {live && !busy && <ExportCard app={app} csrf={csrf} exported={live.exported} />}
       {app.status === "running" && <LogsCard app={app} sources={logSources} />}
 
       {!busy && (

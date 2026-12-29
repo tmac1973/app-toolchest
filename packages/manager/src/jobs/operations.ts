@@ -1,4 +1,5 @@
 import type { BackupService } from "../apps/backups.js";
+import type { ExportService } from "../apps/export.js";
 import type { ReleaseService } from "../apps/releases.js";
 import { AppError, notRunning, type AppService } from "../apps/service.js";
 import { promotionOut } from "../mcp/format.js";
@@ -16,6 +17,7 @@ export interface OperationDeps {
   releases: ReleaseService;
   backups: BackupService;
   upgrades: UpgradeService;
+  exports: ExportService;
   jobs: JobService;
 }
 
@@ -108,6 +110,16 @@ export async function startCopyData(d: OperationDeps, who: Requester, app: strin
   return d.jobs.start({ ...who, type: "copy-data", app }, async () => {
     await d.backups.copyToPreview(app, who.actor);
     return { ok: true };
+  });
+}
+
+/** Owner only (UI). */
+export function startExport(d: OperationDeps, who: Requester, app: string, withData: boolean): JobView {
+  d.exports.check(app, withData);
+  if (d.jobs.active(app).some((j) => j.type === "export")) throw new AppError(409, `An export of "${app}" is already waiting or running.`);
+  return d.jobs.start({ ...who, type: "export", app }, async (job) => {
+    const { file, size } = await d.exports.create(app, who.actor, withData, job);
+    return { ok: true, file, size };
   });
 }
 

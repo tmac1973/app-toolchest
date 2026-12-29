@@ -59,6 +59,7 @@ The docs live in `docs/` and are published at <https://tmac1973.github.io/app-to
 | a config key, default or environment variable | `docs/configuration.md` |
 | install, uninstall, the systemd units, or a prerequisite and its minimum version | `docs/install.md` (and `scripts/check-deps.sh` for prerequisites) |
 | the manifest, the backend drivers or what an image must contain | `docs/templates/authoring.md` |
+| what an export contains or how it is made | `docs/export.md`, and the template's `export/README.md` |
 | a template (stack, versions, rules, push or promote behaviour) | `docs/templates/<template>.md`, and the template's `AGENTS.md` and `ADAPT.md` |
 | OAuth, grants or how clients connect | `docs/connect-harness.md` |
 | networking, Caddy or LAN behaviour | `docs/lan-access.md`, `docs/configuration.md` |

@@ -34,6 +34,7 @@ You can replace everything in `server/`, as long as it keeps to this contract:
 
 - `node server/index.ts` starts it, without a build step. Node strips the types, so enums, namespaces and parameter properties don't work; `npm run build` rejects them.
 - It listens on the port in `PORT`, on `127.0.0.1` unless `HOST` is set.
+- When `PUBLIC_DIR` is set, it also serves the built site from that directory, with `index.html` for unknown paths. App Toolchest never sets it, but an [exported app](../export) has no Caddy and relies on it.
 - It answers `GET /api/health` with status 200, but only once migrations have run.
 - It keeps everything it stores in the directory `DATA_DIR`, and the database in `DATA_DIR/app.db`.
 - It exits on SIGTERM.

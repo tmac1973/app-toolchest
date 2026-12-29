@@ -9,6 +9,8 @@ templates/<id>/
     Containerfile    how to build the image
     Caddyfile        how the live site is served
   ADAPT.md           a checklist for bringing an existing project
+  export/            how an app runs without App Toolchest
+    Containerfile, compose.yaml, README.md
   starter/           the first commit of every new app
     AGENTS.md        the manual for coding agents
     package.json, package-lock.json, vite.config.ts, …
@@ -99,6 +101,20 @@ The starter must work with these commands, because the agent runs them:
 ## The guide for existing projects
 
 People can push [a project they already have](../import-a-project) to an app without starter code. `ADAPT.md` tells the coding agent what to change first. Write it as a checklist: whether the project fits at all, the files and scripts in `contract`, the Vite `server` block, where data goes, and what has to stay out of the repository. The tool `template_guide` returns it followed by the starter's `AGENTS.md`, so don't repeat what is already there.
+
+## The export files
+
+`export/` is what an [export](../export) of an app is made with.
+
+`Containerfile` builds the image. Its context has the live commit in `app/` and the `export/` directory itself in `export/`. The build argument `TEMPLATE_IMAGE` is the image the app runs on now, so build in a stage that starts from it. The final stage should start from a small image and copy only what runs. The result has to:
+
+- run as a user other than root;
+- listen on port 8080, and answer `/` with status 200, and also `/api/health` unless the backend is `none`;
+- start with an empty `/data` volume, and keep everything it stores there.
+
+`compose.yaml` and `README.md` go into the bundle. In both, <code v-pre>{{app}}</code>, <code v-pre>{{image}}</code> and <code v-pre>{{arch}}</code> are filled in. Lines between <code v-pre>{{#data}}</code> and <code v-pre>{{/data}}</code> are kept only when the bundle includes data, and lines between <code v-pre>{{^data}}</code> and <code v-pre>{{/data}}</code> only when it doesn't. Each marker needs a line of its own.
+
+These files aren't part of the template's image, so changing them doesn't need a new version.
 
 ## Trying it out
 

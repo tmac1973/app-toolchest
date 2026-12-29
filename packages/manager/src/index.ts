@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { BackupService } from "./apps/backups.js";
+import { ExportService } from "./apps/export.js";
 import { AppLocks } from "./apps/locks.js";
 import { reconcile } from "./apps/reconcile.js";
 import { ReleaseService } from "./apps/releases.js";
@@ -42,6 +43,7 @@ export async function main(): Promise<void> {
   const releases = new ReleaseService({ db, dataDir: config.dataDir, repos, apps });
   const backups = new BackupService({ db, apps });
   const upgrades = new UpgradeService({ db, dataDir: config.dataDir, repos, apps, backups, jobs, pushes, runtime, templates });
+  const exports = new ExportService({ db, dataDir: config.dataDir, repos, apps, backups, runtime, templates });
   const oauth = new OAuthProvider({ db, secretKey, resourceUrl: mcpResourceUrl(config), consentPath: "/oauth/consent" });
 
   const browser = new BrowserPool();
@@ -56,6 +58,7 @@ export async function main(): Promise<void> {
     releases,
     backups,
     upgrades,
+    exports,
     jobs,
     oauth,
     templates,
@@ -74,6 +77,7 @@ export async function main(): Promise<void> {
       if (r.started.length) console.info(`[manager] restarted apps: ${r.started.join(", ")}`);
     })
     .finally(finishRecovery);
+  void exports.recover(locks);
 
   const shutdown = (signal: string) => {
     console.info(`[manager] ${signal} received, shutting down`);

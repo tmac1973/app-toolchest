@@ -1,0 +1,13 @@
+# Builds an exported app of the static template: Caddy and the built files, nothing else.
+# The manager puts the live commit in app/ and this directory in export/.
+ARG TEMPLATE_IMAGE
+FROM ${TEMPLATE_IMAGE} AS build
+WORKDIR /build
+COPY app/ ./
+RUN npm ci && npm run build && chmod -R a+rX dist
+
+FROM docker.io/library/caddy:2.11.9
+COPY export/Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /build/dist /srv
+USER 1000:1000
+EXPOSE 8080

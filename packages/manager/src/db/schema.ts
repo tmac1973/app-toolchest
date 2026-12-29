@@ -167,7 +167,7 @@ export const promotions = sqliteTable(
   (t) => [index("promotions_app").on(t.appName)],
 );
 
-export const jobTypes = ["create", "promote", "rollback", "backup", "restore", "restart", "exec", "upgrade", "copy-data"] as const;
+export const jobTypes = ["create", "promote", "rollback", "backup", "restore", "restart", "exec", "upgrade", "copy-data", "export"] as const;
 export type JobType = (typeof jobTypes)[number];
 export const jobStatuses = ["queued", "running", "succeeded", "failed", "cancelled"] as const;
 export type JobStatus = (typeof jobStatuses)[number];

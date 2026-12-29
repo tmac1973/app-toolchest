@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Agent } from "./agent.js";
@@ -14,9 +14,12 @@ describe("backend none", { timeout: 30_000 }, () => {
   beforeEach(async () => {
     env = await makeEnv();
     agent = new Agent(env.config, env.logs, new NoBackend(env.config), env.template);
-    for (const sha of [SHA_A, SHA_B, SHA_C]) {
-      mkdirSync(join(env.config.liveDir, "releases", sha), { recursive: true });
-      writeFileSync(join(env.config.liveDir, "releases", sha, "index.html"), sha);
+    // Newest first: pruning goes by these times.
+    for (const [age, sha] of [SHA_A, SHA_B, SHA_C].entries()) {
+      const dir = join(env.config.liveDir, "releases", sha);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "index.html"), sha);
+      utimesSync(dir, new Date(), new Date(Date.now() - age * 60_000));
     }
     await agent.boot();
     await agent.jobs.idle();

@@ -23,4 +23,8 @@ describe("deploy/caddy.pin", () => {
     const containerfile = repoFile(`templates/${id}/image/Containerfile`);
     expect(containerfile).toContain(`FROM docker.io/library/caddy:${pin.CADDY_VERSION} AS caddy`);
   });
+
+  it("matches the Caddy in the exported static image", () => {
+    expect(repoFile("templates/static/export/Containerfile")).toContain(`FROM docker.io/library/caddy:${pin.CADDY_VERSION}\n`);
+  });
 });

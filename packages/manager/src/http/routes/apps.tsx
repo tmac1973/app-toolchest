@@ -4,7 +4,7 @@ import { and, desc, eq, like } from "drizzle-orm";
 import { AppError, isBusy, SHELL_OFF } from "../../apps/service.js";
 import { audit } from "../../audit.js";
 import { auditLog } from "../../db/schema.js";
-import { startBackup, startCopyData, startCreate, startPromote, startRestore, startRollback, startUpgrade } from "../../jobs/operations.js";
+import { startBackup, startCopyData, startCreate, startExport, startPromote, startRestore, startRollback, startUpgrade } from "../../jobs/operations.js";
 import type { JobView } from "../../jobs/service.js";
 import { createGitToken, listGitTokens, revokeGitToken } from "../../git/tokens.js";
 import {
@@ -64,6 +64,7 @@ async function liveSection(c: Context<AppEnv>, name: string): Promise<LiveSectio
     promotions: releases.list(name),
     backups: list.backups,
     backupsLive: list.live,
+    exported: c.var.deps.exports.latest(name),
     splitData: features.includes("split-data"),
   };
 }
@@ -273,6 +274,16 @@ appRoutes.post("/apps/:name/copy-data", async (c) => {
   if (body.confirm !== "replace") return detailOr404(c, name, "Tick the box to confirm that the preview data is replaced.", 400);
   try {
     return toJob(c, name, await startCopyData(c.var.deps, ADMIN, name));
+  } catch (err) {
+    return detailOr404(c, name, (err as Error).message, errorStatus(err));
+  }
+});
+
+appRoutes.post("/apps/:name/export", async (c) => {
+  const name = c.req.param("name");
+  const body = await c.req.parseBody();
+  try {
+    return toJob(c, name, startExport(c.var.deps, ADMIN, name, body.data === "yes"));
   } catch (err) {
     return detailOr404(c, name, (err as Error).message, errorStatus(err));
   }

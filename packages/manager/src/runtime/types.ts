@@ -27,8 +27,19 @@ export interface ContainerSpec {
   cpus?: number;
   /** Extra labels. `io.toolchest.managed=true` is always added. */
   labels?: Record<string, string>;
+  /** Replaces the image's entrypoint. */
+  entrypoint?: string[];
+  /** No network at all. */
+  offline?: boolean;
   /** Override the image's command (the image entrypoint still applies). */
   command?: string[];
+}
+
+export interface BuildOptions {
+  args?: Record<string, string>;
+  /** Leave nothing behind but the image: no cached layers of earlier stages. */
+  once?: boolean;
+  signal?: AbortSignal;
 }
 
 export type ContainerState = "created" | "running" | "paused" | "restarting" | "stopped" | "exited" | "unknown";
@@ -86,7 +97,9 @@ export interface TtyExec {
  */
 export interface ContainerRuntime {
   /** Build `contextDir` (which must contain a `Containerfile`) and tag it. */
-  buildImage(contextDir: string, tag: string, onLog?: (line: string) => void): Promise<void>;
+  buildImage(contextDir: string, tag: string, onLog?: (line: string) => void, opts?: BuildOptions): Promise<void>;
+  /** Write an image to `file` as a docker-archive, which both Podman and Docker can load. */
+  saveImage(ref: string, file: string, signal?: AbortSignal): Promise<void>;
   imageExists(ref: string): Promise<boolean>;
   pullImage(ref: string, onLog?: (line: string) => void): Promise<void>;
   /** Remove an image. No error if it does not exist. */
@@ -97,7 +110,7 @@ export interface ContainerRuntime {
   /** Stop with SIGTERM, then SIGKILL after `timeoutSec`. No error if already stopped. */
   stop(name: string, timeoutSec?: number): Promise<void>;
   rename(from: string, to: string): Promise<void>;
-  /** Force-remove. No error if it does not exist. */
+  /** Force-remove, with its anonymous volumes. No error if it does not exist. */
   remove(name: string): Promise<void>;
   /** Returns null if the container does not exist. */
   inspect(name: string): Promise<ContainerInfo | null>;

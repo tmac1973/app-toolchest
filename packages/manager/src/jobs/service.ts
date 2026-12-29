@@ -12,10 +12,10 @@ export const MAX_WAITING = 5;
 const KEEP_FINISHED_MS = 30 * 24 * 60 * 60 * 1000;
 const RESTARTED = "The manager restarted during this job.";
 
-/** These change live files or app data, so only one runs at a time per app. */
-const EXCLUSIVE: ReadonlySet<JobType> = new Set(["promote", "rollback", "backup", "restore", "upgrade", "copy-data"]);
+/** These change live files or app data, or must not see them change, so only one runs at a time per app. */
+const EXCLUSIVE: ReadonlySet<JobType> = new Set(["promote", "rollback", "backup", "restore", "upgrade", "copy-data", "export"]);
 /** These can be stopped while they run; the others only while they wait. */
-const STOPPABLE: ReadonlySet<JobType> = new Set(["create", "promote", "upgrade"]);
+const STOPPABLE: ReadonlySet<JobType> = new Set(["create", "promote", "upgrade", "export"]);
 
 type JobRow = typeof jobs.$inferSelect;
 export type JobView = JobRow & {

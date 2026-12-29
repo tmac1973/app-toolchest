@@ -40,6 +40,7 @@ Only `main` deploys. Pushes to other branches are stored but not run. Force-push
 App Toolchest runs `node server/index.ts` once for preview and once for live. Keep to this contract:
 
 - Listen on `PORT`, on `127.0.0.1` unless `HOST` is set.
+- When `PUBLIC_DIR` is set, serve the built site from it. The starter does this; an app that was exported to run elsewhere needs it.
 - Answer `GET /api/health` with 200, only once migrations have run. The starter does this by importing `db.ts` first.
 - Put every route under `/api/`. All other paths belong to the frontend.
 - Exit on SIGTERM.
