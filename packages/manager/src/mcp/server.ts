@@ -9,6 +9,7 @@ import { registerResources } from "./resources.js";
 import { registerAppTools } from "./tools/apps.js";
 import { registerExecTools } from "./tools/exec.js";
 import { registerJobTools } from "./tools/jobs.js";
+import { registerLookupTool } from "./tools/lookup.js";
 import { POCKETBASE_HINT, registerPocketBaseTools } from "./tools/pocketbase.js";
 import { registerPreviewTools } from "./tools/preview.js";
 import { registerRuntimeTools } from "./tools/runtime.js";
@@ -20,7 +21,7 @@ export function serverInstructions(has: { exec: boolean; pocketbase: boolean; sq
 
 Workflow:
 1. apps_list to see apps you can use, or apps_create to make a new one (templates_list shows the choices). For a project that already exists, pass empty: true and follow template_guide before the first push.
-2. app_connect to get a clone command; clone, then read AGENTS.md in the clone (also available as a resource). It explains the app's stack and rules.
+2. app_connect to get a clone command; do what its notes say, clone, then read AGENTS.md in the clone (also available as a resource). It explains the app's stack and rules.
 3. Edit locally, commit, and \`git push toolchest main\`. Each push updates the app's preview URL.
 4. After every push, call app_sync_status until state is "synced" (or read the failure and fix it). app_logs has details.
 5. See the result with preview_screenshot (or preview_console for errors only).${has.pocketbase ? ` ${POCKETBASE_HINT}` : ""}${has.sqlite ? ` ${SQLITE_HINT}` : ""}
@@ -39,6 +40,7 @@ export function buildMcpServer(ctx: McpContext): McpServer {
     { instructions: serverInstructions(has), capabilities: { tools: {}, resources: {} } },
   );
   registerAppTools(server, ctx);
+  registerLookupTool(server, ctx);
   registerRuntimeTools(server, ctx);
   registerJobTools(server, ctx);
   if (has.pocketbase) registerPocketBaseTools(server, ctx);

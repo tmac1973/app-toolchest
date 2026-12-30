@@ -1,5 +1,4 @@
 import { Hono } from "hono";
-import { addressesOf } from "../../addresses.js";
 import { earlierGrants, getGrants } from "../../oauth/grants.js";
 import { ConsentPage, ConsentResultPage } from "../../ui/pages/consent.js";
 import type { AppEnv } from "../context.js";
@@ -9,7 +8,7 @@ export const consentRoutes = new Hono<AppEnv>();
 consentRoutes.use("/oauth/consent", requireAdmin);
 
 consentRoutes.get("/oauth/consent", (c) => {
-  const { oauth, apps, db, config } = c.var.deps;
+  const { oauth, apps, db } = c.var.deps;
   const req = oauth.getPending(c.req.query("request") ?? "");
   if (!req) {
     return c.html(<ConsentResultPage csrf={c.var.csrfToken} expired />, 404);
@@ -22,7 +21,6 @@ consentRoutes.get("/oauth/consent", (c) => {
       clientId={req.client.client_id}
       redirectUri={req.params.redirectUri}
       apps={apps.list().map((a) => a.name)}
-      localOnly={!addressesOf(config).secure}
       current={getGrants(db, req.client.client_id)}
       earlier={earlierGrants(db, req.client.client_id, req.client.client_name)}
     />,

@@ -40,6 +40,8 @@ git remote add toolchest http://toolchest:<token>@localhost:8080/git/my-app.git
 git push toolchest HEAD:main
 ```
 
+In [network mode](./lan-access) the address is different, and git may have to trust the server's certificate. The app's page shows the command that does both.
+
 ::: warning Check the history for secrets
 The push sends every commit of the branch, including files you deleted long ago. If a password or key was ever committed, replace it, and clean the history before you push.
 :::

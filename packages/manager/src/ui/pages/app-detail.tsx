@@ -3,6 +3,7 @@ import type { ExportView } from "../../apps/export.js";
 import type { PromotionView } from "../../apps/releases.js";
 import { canCancel, isActive, type JobView } from "../../jobs/service.js";
 import { isBusy, type AppView } from "../../apps/service.js";
+import type { GitCommands } from "../../git/commands.js";
 import type { CommitInfo } from "../../git/repos.js";
 import type { GitTokenInfo } from "../../git/tokens.js";
 import { compareVersions } from "../../templates/registry.js";
@@ -171,8 +172,8 @@ export interface GitSection {
   cloneUrl: string;
   commits: CommitInfo[];
   tokens: GitTokenInfo[];
-  /** A token just created; shown once. */
-  newToken?: string | undefined;
+  /** A token just created, and what to run with it; shown once. */
+  newToken?: { token: string; commands: GitCommands } | undefined;
   lastPush?: { action: string; detail: Record<string, unknown> | null; at: Date } | undefined;
 }
 
@@ -221,9 +222,15 @@ function GitCard({ app, csrf, git }: { app: AppView; csrf: string; git: GitSecti
           <p>
             <strong>New token.</strong> Copy it now; it is not shown again.
           </p>
-          <pre>{git.newToken}</pre>
+          <pre>{git.newToken.token}</pre>
+          {git.newToken.commands.caFile && (
+            <p>
+              First save <a href="/ca.crt">this server's certificate</a> as <code>{git.newToken.commands.caFile}</code>, where git will
+              look for it.
+            </p>
+          )}
           <p class="muted">{app.previewCommit ? "Clone with:" : "In your project, run:"}</p>
-          <pre>{`git ${app.previewCommit ? "clone" : "remote add toolchest"} ${git.cloneUrl.replace("://", `://toolchest:${git.newToken}@`)}`}</pre>
+          <pre>{app.previewCommit ? git.newToken.commands.clone : git.newToken.commands.addRemote}</pre>
         </div>
       )}
 

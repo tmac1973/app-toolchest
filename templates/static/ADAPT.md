@@ -1,6 +1,6 @@
 # Bringing an existing project to the static template
 
-Use this checklist when you push a project that already exists to an app created with `empty: true`. Work through it in the project's own repository and commit the changes there. Then call `app_connect`, add the remote and push.
+Use this checklist when you push a project that already exists to an app created with `empty: true`. Work through it in the project's own repository and commit the changes there. Then call `app_connect`, follow its notes to add the remote, and push.
 
 ## Does it fit?
 

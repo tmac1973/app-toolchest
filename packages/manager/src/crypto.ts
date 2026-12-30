@@ -55,6 +55,11 @@ export function randomToken(bytes = 32): string {
   return randomBytes(bytes).toString("base64url");
 }
 
+/** A random id that nobody can guess: 32 hex digits, like the ones a migration makes with `hex(randomblob(16))`. */
+export function randomId(): string {
+  return randomBytes(16).toString("hex");
+}
+
 /**
  * A random password that is safe as a command-line argument. A base64url one
  * starts with "-" once in 64 times, and `pocketbase superuser upsert` takes

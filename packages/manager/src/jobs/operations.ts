@@ -1,7 +1,7 @@
 import type { BackupService } from "../apps/backups.js";
 import type { ExportService } from "../apps/export.js";
 import type { ReleaseService } from "../apps/releases.js";
-import { AppError, notRunning, type AppService } from "../apps/service.js";
+import { AppError, notRunning, type AppRequest, type AppService, type AppView } from "../apps/service.js";
 import { promotionOut } from "../mcp/format.js";
 import type { UpgradeService } from "../apps/upgrade.js";
 import type { JobRequest, JobService, JobView } from "./service.js";
@@ -34,18 +34,21 @@ export interface CreateOptions {
   template?: string | undefined;
   /** Without the starter: the first push brings an existing project. */
   empty?: boolean;
+  /** Who asked for it over MCP, so that they can find the app again. */
+  request?: AppRequest | undefined;
   /** Runs once the name is claimed and before any work, e.g. to grant access. */
-  onReserved?: () => void;
+  onReserved?: (app: AppView) => void;
 }
 
 export async function startCreate(
   d: OperationDeps,
   who: Requester,
   name: string,
-  { template, empty = false, onReserved }: CreateOptions = {},
+  { template, empty = false, request, onReserved }: CreateOptions = {},
 ): Promise<JobView> {
-  const { template: id } = await d.apps.reserve(name, who.actor, template);
-  onReserved?.();
+  const app = await d.apps.reserve(name, who.actor, template, request);
+  const id = app.template;
+  onReserved?.(app);
   return d.jobs.start({ ...who, type: "create", app: name }, async (job) => {
     await d.apps.provision(name, who.actor, job, empty);
     const urls = d.apps.urls(name);

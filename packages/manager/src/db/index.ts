@@ -23,4 +23,9 @@ export function openDb(path: string): Db {
   return db;
 }
 
+/** This server's id. It stays the same at a new address, so clients can tell it is the same server. */
+export function serverId(db: Db): string {
+  return db.select().from(schema.server).get()!.serverId;
+}
+
 export { schema };

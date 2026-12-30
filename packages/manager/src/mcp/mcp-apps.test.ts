@@ -170,7 +170,7 @@ describe("MCP server", () => {
   it("/api/info identifies the server without a token", async () => {
     const res = await fetch(`${base}/api/info`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ name: "app-toolchest", version: expect.any(String) as string, mcp_url: `${base}/mcp` });
+    expect(await res.json()).toEqual({ name: "app-toolchest", version: expect.any(String) as string, mcp_url: `${base}/mcp`, server_id: expect.stringMatching(/^[0-9a-f]{32}$/) as string, tls: "none" });
   });
 
   it("removing an app grant revokes that client's git tokens for the app", async () => {

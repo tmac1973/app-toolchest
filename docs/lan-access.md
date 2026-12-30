@@ -62,6 +62,8 @@ App Toolchest can't get a publicly trusted certificate for a name that exists on
 2. Compare its SHA-256 fingerprint with the one the installer printed. The download is plain HTTP, so this step is what tells you nobody swapped the file on the way.
 3. Install it. `https://toolchest.home.arpa:8443/certificate` has the steps for Linux, macOS, Windows, iPhone, Android and Firefox.
 
+Some programs keep a list of their own. [Connecting from another machine](./connect-harness#from-another-machine) covers coding agents and git.
+
 To see the fingerprint again, run this on the server:
 
 ```bash
@@ -210,7 +212,7 @@ httpsPort = 443
 ## What changes, and what doesn't
 
 - `http://localhost:8080` redirects to the HTTPS address, on the server as well. There is one address for everything.
-- Coding agents have to sign in again at the new address, and existing git clones need the app's new remote. `app_connect` and the app's page show it.
+- Coding agents have to sign in again at the new address, and existing git clones need the app's new remote. `app_connect` and the app's page show it. An agent can run [on any machine](./connect-harness#from-another-machine) that reaches the server.
 - Running apps move to a new container, one after the other, so that live reload connects to the right port. Their code and data stay as they are. Stopped apps follow when you start them.
 - Previews and live sites have no login of their own. Anyone on the network who knows an app's name can open its preview and live URLs. Previews run the Vite dev server, so treat them as visible to the network.
 

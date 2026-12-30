@@ -7,6 +7,7 @@ import { audit } from "../../audit.js";
 import { auditLog } from "../../db/schema.js";
 import { startBackup, startCopyData, startCreate, startExport, startPromote, startRestore, startRollback, startUpgrade } from "../../jobs/operations.js";
 import type { JobView } from "../../jobs/service.js";
+import { gitCommands } from "../../git/commands.js";
 import { createGitToken, listGitTokens, revokeGitToken } from "../../git/tokens.js";
 import {
   AppDetailPage,
@@ -32,7 +33,7 @@ function errorStatus(err: unknown): ContentfulStatusCode {
   return err instanceof AppError ? err.status : 500;
 }
 
-async function gitSection(c: Context<AppEnv>, name: string, newToken?: string): Promise<GitSection> {
+async function gitSection(c: Context<AppEnv>, name: string, token?: string): Promise<GitSection> {
   const { db, repos, config } = c.var.deps;
   const last = db
     .select()
@@ -45,7 +46,7 @@ async function gitSection(c: Context<AppEnv>, name: string, newToken?: string): 
     cloneUrl: addressesOf(config).git(name),
     commits: await repos.log(name, 20),
     tokens: listGitTokens(db, name),
-    newToken,
+    newToken: token === undefined ? undefined : { token, commands: gitCommands(config, name, token) },
     lastPush: last ? { action: last.action, detail: last.detail ?? null, at: last.createdAt } : undefined,
   };
 }

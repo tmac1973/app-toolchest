@@ -32,6 +32,7 @@ connectionRoutes.get("/connections", (c) => {
       connections={connections}
       apps={apps.list().map((a) => a.name)}
       mcpUrl={addressesOf(config).mcp}
+      ownCertificate={addressesOf(config).certificate !== null}
     />,
   );
 });
