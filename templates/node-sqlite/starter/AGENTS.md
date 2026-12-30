@@ -33,7 +33,7 @@ If git reports a certificate problem, call `app_connect` and do what its first n
 - **Store everything in `DATA_DIR`** (exported by `server/db.ts`): the database, uploads, anything that must survive. Only that directory is kept and backed up. The name `backups` in it is reserved.
 - **The server may import only from `server/` and from npm packages.** Live gets `server/`, `migrations/`, `package.json` and the lockfile, nothing else. The frontend can use types from the server with `import type`.
 - **No build step for the server.** Node runs the `.ts` files directly. Import them with their extension (`./db.ts`), and use no enums, namespaces or parameter properties; the type check rejects those.
-- **Commit `package-lock.json`.** Install packages locally (`npm install <pkg>`), then commit both files. The container runs `npm ci` when the lockfile changes.
+- **Commit `package-lock.json`.** Install packages locally (`npm install <pkg>`), then commit both files. The container runs `npm ci` when either changes, and the push fails if they don't match.
 - **`npm run build` must pass** (type check of frontend and server, then `vite build`). Promote runs it, and a type error fails the promote.
 - **Prefer typed tools.** Use `app_exec` only when no other tool fits. Files you change through `app_exec` are overwritten by the next push.
 

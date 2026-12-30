@@ -21,13 +21,13 @@ templates/<id>/
 ```json
 {
   "id": "web-pocketbase",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "title": "Web app with PocketBase",
   "description": "Vite + TypeScript frontend with a PocketBase backend, served by Caddy.",
   "stack": "Vite + TypeScript frontend, and PocketBase for accounts, database, files and realtime.",
   "backend": "pocketbase",
   "processes": ["pocketbase-preview", "pocketbase-live", "vite", "caddy"],
-  "image": "localhost/toolchest/web-pocketbase:2.2.0",
+  "image": "localhost/toolchest/web-pocketbase:2.2.1",
   "ports": { "preview": 5173, "live": 8080, "agent": 7070 },
   "mounts": { "src": "/app/src", "pb_data": "/app/pb_data", "pb_data_preview": "/app/pb_data_preview", "live": "/app/live", "build": "/app/build" },
   "contract": { "files": ["package.json", "package-lock.json"], "scripts": ["dev", "build"] },
@@ -92,7 +92,7 @@ handle /_toolchest/health {
 
 The starter must work with these commands, because the agent runs them:
 
-- `npm ci` whenever `package-lock.json` changes, so commit a lockfile that matches.
+- `npm ci` whenever `package-lock.json` or the packages in `package.json` change, so commit a lockfile that matches.
 - `npm run dev` for the preview. It has to listen on the preview port, on all interfaces, or the push fails.
 - `npm run build` for a promote. It writes the site to `dist/`, and must fail on type errors.
 

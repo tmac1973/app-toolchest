@@ -193,6 +193,34 @@ describe("Agent jobs", { timeout: 20_000 }, () => {
     });
   });
 
+  it("a push that changes only the packages in package.json installs, other changes to it don't", async () => {
+    env = await makeEnv();
+    await env.agent.boot();
+    await env.agent.jobs.idle();
+    const file = join(env.config.srcDir, "package.json");
+    const pkg = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    const push = async (change: object) => {
+      writeFileSync(file, JSON.stringify({ ...pkg, ...change }));
+      return (await env.agent.jobs.wait(env.agent.enqueueSync(SHA_A).id)).result;
+    };
+    expect(await push({ description: "New" })).toMatchObject({ installed: false });
+    expect(await push({ dependencies: { "left-pad": "1.3.0" } })).toMatchObject({ installed: true });
+    expect(await push({ dependencies: { "left-pad": "1.3.0" } })).toMatchObject({ installed: false });
+  });
+
+  it("a container that starts keeps packages from the same lockfile, also an older agent's", async () => {
+    env = await makeEnv();
+    await env.agent.boot();
+    await env.agent.jobs.idle();
+    const marker = join(env.config.srcDir, "node_modules", ".tc-lock-hash");
+    const [lock] = readFileSync(marker, "utf8").split(" ");
+    writeFileSync(marker, lock!);
+    const started = await env.agent.jobs.wait(env.agent.enqueueSync(null).id);
+    expect(started.result).toMatchObject({ installed: false });
+    const pushed = await env.agent.jobs.wait(env.agent.enqueueSync(SHA_A).id);
+    expect(pushed.result).toMatchObject({ installed: true });
+  });
+
   it("sync reinstalls when node_modules disappears", async () => {
     env = await makeEnv();
     await env.agent.boot();

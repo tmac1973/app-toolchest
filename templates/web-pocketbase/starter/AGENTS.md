@@ -29,7 +29,7 @@ If git reports a certificate problem, call `app_connect` and do what its first n
 - **Change the schema only with migrations.** Never create or edit collections in the PocketBase admin UI: those changes are not in git and never reach live.
 - **Never edit a migration that was promoted.** Live has already applied it and will not run it again. Add a new one.
 - **Data that live needs goes into a migration.** Records you create on preview stay there.
-- **Commit `package-lock.json`.** Install packages locally (`npm install <pkg>`), then commit both files. The container runs `npm ci` when the lockfile changes.
+- **Commit `package-lock.json`.** Install packages locally (`npm install <pkg>`), then commit both files. The container runs `npm ci` when either changes, and the push fails if they don't match.
 - **`npm run build` must pass** (`tsc && vite build`). Promote runs it, and a type error fails the promote.
 - **Prefer typed tools.** Use `app_exec` only when no other tool fits. Files you change through `app_exec` are overwritten by the next push.
 

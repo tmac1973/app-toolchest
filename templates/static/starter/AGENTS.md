@@ -26,7 +26,7 @@ If git reports a certificate problem, call `app_connect` and do what its first n
 
 - **Use relative URLs.** Never hard-code a host or port; the same code runs on preview and live.
 - **No secrets.** Everything you commit under `src/` and `public/` is sent to every visitor.
-- **Commit `package-lock.json`.** Install packages locally (`npm install <pkg>`), then commit both files. The container runs `npm ci` when the lockfile changes.
+- **Commit `package-lock.json`.** Install packages locally (`npm install <pkg>`), then commit both files. The container runs `npm ci` when either changes, and the push fails if they don't match.
 - **`npm run build` must pass** (`tsc && vite build`). Promote runs it, and a type error fails the promote.
 - **Prefer typed tools.** Use `app_exec` only when no other tool fits. Files you change through `app_exec` are overwritten by the next push.
 
