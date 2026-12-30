@@ -120,7 +120,10 @@ export class PodmanRuntime implements ContainerRuntime {
         type: "bind",
         source: b.hostPath,
         destination: b.containerPath,
-        options: b.readOnly ? ["ro"] : [],
+        // "z": where SELinux is enforced (Fedora, Rocky Linux), a container may only use files that have its
+        // label. Podman sets it on the whole directory, and does nothing on other systems. Not "Z", which
+        // would lock out the other containers of an app: an export reads what the running one has mounted.
+        options: b.readOnly ? ["ro", "z"] : ["z"],
       })),
       portmappings: (spec.ports ?? []).map((p) => ({
         host_ip: p.hostIp,

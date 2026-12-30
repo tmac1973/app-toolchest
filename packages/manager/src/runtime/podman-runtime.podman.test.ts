@@ -1,8 +1,10 @@
+import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../config.js";
 import { createRuntime, MANAGED_LABEL, type LogLine } from "./index.js";
@@ -77,6 +79,22 @@ describe("PodmanRuntime containers", () => {
     expect(info?.ports).toEqual([{ hostIp: "127.0.0.1", hostPort, containerPort: 8000 }]);
     expect(info?.labels[MANAGED_LABEL]).toBe("true");
     expect(info?.labels["io.toolchest.app"]).toBe("runtime-test");
+  });
+
+  it("asks for the SELinux label on every mount, without which apps cannot write on Fedora and Rocky Linux", async () => {
+    // The label itself only shows where SELinux is enforced. Podman reports the option everywhere, until the first start.
+    const created = `${PREFIX}labels`;
+    await runtime.createContainer({
+      name: created,
+      image: IMAGE,
+      binds: [
+        { hostPath: mountDir, containerPath: "/rw" },
+        { hostPath: mountDir, containerPath: "/ro", readOnly: true },
+      ],
+    });
+    const { stdout } = await promisify(execFile)("podman", ["inspect", created, "--format", "{{range .Mounts}}{{.Destination}}={{.Mode}},{{.RW}} {{end}}"]);
+    await runtime.remove(created);
+    expect(stdout.trim().split(" ").sort()).toEqual(["/ro=z,false", "/rw=z,true"]);
   });
 
   it("returns null for a missing container", async () => {

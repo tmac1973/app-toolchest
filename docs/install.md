@@ -66,6 +66,8 @@ sudo dnf install nspr nss nss-util atk at-spi2-atk at-spi2-core dbus-libs libX11
   alsa-lib liberation-sans-fonts
 ```
 
+SELinux can stay in enforcing mode. App Toolchest has Podman label each app's folders in the data directory, so that containers can use those and nothing else of yours.
+
 ### Caddy
 
 You don't need to install Caddy. The installer downloads the release pinned in [`deploy/caddy.pin`](https://github.com/tmac1973/app-toolchest/blob/main/deploy/caddy.pin) from Caddy's GitHub releases, checks its SHA-512, and puts it in `<dataDir>/bin/caddy`. That way every install runs the exact Caddy that CI tests, whatever your distribution ships.
