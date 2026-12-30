@@ -149,6 +149,8 @@ The authority lives in the data directory. If you delete that, or move to a new 
 
 Now [connect a coding agent](./connect-harness#from-another-machine), from any computer on the network.
 
+If several people should build apps, look at [haruspex-server](https://github.com/tmac1973/haruspex/blob/main/docs/app-toolchest-server.md). App Toolchest itself has a single account, but Haruspex can sit in front of it: everyone signs in there with their own name, and each person sees and changes only their own apps.
+
 ## Using your own certificate
 
 If you have a certificate that your devices already trust, nobody has to install anything. It could come from your office's authority, or from Let's Encrypt for a domain you own. It has to cover both the host and everything under it, for example `toolchest.example.com` and `*.toolchest.example.com`. Let's Encrypt issues wildcard certificates only through its DNS challenge.
