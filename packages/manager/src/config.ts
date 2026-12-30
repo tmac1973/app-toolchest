@@ -82,7 +82,6 @@ const configSchema = z.object({
   dataDir: z.string().min(1),
   listen: hostPort,
   publicUrl: z.url().transform((u) => u.replace(/\/+$/, "")),
-  appDomain: z.string().min(1),
   caddyAdmin: loopbackUrl,
   caddyPort: z.coerce.number().int().min(1).max(65535),
   portRange,
@@ -92,7 +91,6 @@ const configSchema = z.object({
   tlsCert: z.string().min(1).optional(),
   tlsKey: z.string().min(1).optional(),
   trustedProxies: addressRanges.optional(),
-  lanHost: z.string().min(1).optional(),
   podmanSocket: z.string().min(1),
   allowExec: flag,
 });
@@ -104,7 +102,6 @@ export const ENV_KEYS = {
   dataDir: "TC_DATA_DIR",
   listen: "TC_LISTEN",
   publicUrl: "TC_PUBLIC_URL",
-  appDomain: "TC_APP_DOMAIN",
   caddyAdmin: "TC_CADDY_ADMIN",
   caddyPort: "TC_CADDY_PORT",
   portRange: "TC_PORT_RANGE",
@@ -114,10 +111,12 @@ export const ENV_KEYS = {
   tlsCert: "TC_TLS_CERT",
   tlsKey: "TC_TLS_KEY",
   trustedProxies: "TC_TRUSTED_PROXIES",
-  lanHost: "TC_LAN_HOST",
   podmanSocket: "TC_PODMAN_SOCKET",
   allowExec: "TC_ALLOW_EXEC",
 } as const satisfies Record<keyof Config, string>;
+
+/** Settings from before network mode. scripts/install.sh converts them: see config-conversion.ts. */
+const RETIRED = { lanHost: "TC_LAN_HOST", appDomain: "TC_APP_DOMAIN" } as const;
 
 export interface LoadConfigOptions {
   env?: NodeJS.ProcessEnv;
@@ -145,20 +144,38 @@ function readConfigFile(path: string): Record<string, unknown> {
   }
 }
 
+/** The parts of `opts` that decide where things are. */
+function places(opts: LoadConfigOptions) {
+  const env = opts.env ?? process.env;
+  const home = opts.home ?? homedir();
+  return {
+    env,
+    home,
+    configFile: opts.configFile ?? env.TC_CONFIG ?? join(env.XDG_CONFIG_HOME ?? join(home, ".config"), "app-toolchest", "config.toml"),
+    defaultDataDir: join(env.XDG_DATA_HOME ?? join(home, ".local", "share"), "app-toolchest"),
+  };
+}
+
+/** Only the data directory, whatever else is wrong with the config: uninstalling has to work with an old one. */
+export function readDataDir(opts: LoadConfigOptions = {}): string {
+  const { env, home, configFile, defaultDataDir } = places(opts);
+  const dir = env.TC_DATA_DIR || (readConfigFile(configFile).dataDir ?? defaultDataDir);
+  if (typeof dir !== "string" || dir === "") throw new Error(`Invalid configuration: dataDir in ${configFile} is not a path.`);
+  return resolve(expandHome(dir, home));
+}
+
 /**
  * Load config. Precedence: built-in defaults < config file < environment.
  * Does not touch the filesystem except to read the config file.
  */
 export function loadConfig(opts: LoadConfigOptions = {}): Config {
-  const env = opts.env ?? process.env;
-  const home = opts.home ?? homedir();
+  const { env, home, configFile, defaultDataDir } = places(opts);
   const runtimeDir = env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.() ?? 1000}`;
 
   const defaults: Record<string, unknown> = {
-    dataDir: join(env.XDG_DATA_HOME ?? join(home, ".local", "share"), "app-toolchest"),
+    dataDir: defaultDataDir,
     listen: "127.0.0.1:7700",
     publicUrl: "http://localhost:8080",
-    appDomain: "localhost",
     caddyAdmin: "http://127.0.0.1:2019",
     caddyPort: 8080,
     portRange: "41000-41999",
@@ -168,11 +185,14 @@ export function loadConfig(opts: LoadConfigOptions = {}): Config {
     allowExec: true,
   };
 
-  const configFile =
-    opts.configFile ??
-    env.TC_CONFIG ??
-    join(env.XDG_CONFIG_HOME ?? join(home, ".config"), "app-toolchest", "config.toml");
   const fromFile = readConfigFile(configFile);
+
+  for (const [key, envName] of Object.entries(RETIRED)) {
+    const where = env[envName] ? `${envName} in the environment` : key in fromFile ? `${key} in ${configFile}` : null;
+    if (where) {
+      throw new Error(`Invalid configuration: ${where} is a setting App Toolchest no longer has. Run scripts/install.sh, which converts the config file or says what to do.`);
+    }
+  }
 
   const unknownKeys = Object.keys(fromFile).filter((k) => !(k in ENV_KEYS));
   if (unknownKeys.length > 0) {
@@ -207,10 +227,9 @@ export function loadConfig(opts: LoadConfigOptions = {}): Config {
   }
   if (config.tls !== "internal" && !config.networkHost) throw invalid(`tls = "${config.tls}" needs ${named("networkHost")}.`);
   if (config.networkHost) {
-    const conflicts = (["publicUrl", "appDomain", "lanHost"] as const).filter(isSet);
-    if (conflicts.length > 0) {
+    if (isSet("publicUrl")) {
       throw new Error(
-        `Invalid configuration: ${conflicts.join(", ")} can't be set together with networkHost, which decides every address. Remove ${conflicts.length > 1 ? "them" : "it"} from ${configFile} or the environment (${conflicts.map((k) => ENV_KEYS[k]).join(", ")}).`,
+        `Invalid configuration: publicUrl can't be set together with networkHost, which decides every address. Remove it from ${configFile} or the environment (${ENV_KEYS.publicUrl}).`,
       );
     }
     // A proxy may well use the same port on a machine of its own.
@@ -218,7 +237,6 @@ export function loadConfig(opts: LoadConfigOptions = {}): Config {
       throw new Error(`Invalid configuration: httpsPort and caddyPort are both ${config.httpsPort}; the HTTP port needs one of its own.`);
     }
     config.publicUrl = `https://${config.networkHost}${config.httpsPort === 443 ? "" : `:${config.httpsPort}`}`;
-    config.appDomain = config.networkHost;
   }
   return config;
 }

@@ -10,6 +10,9 @@ hero:
       text: Get started
       link: /getting-started
     - theme: alt
+      text: Run it for your network
+      link: /network
+    - theme: alt
       text: MCP tools
       link: /reference/mcp-tools
     - theme: alt
@@ -26,6 +29,13 @@ features:
   - title: Opinionated templates
     details: Vite + TypeScript with PocketBase for auth and data, with a Node server and SQLite, or with no backend at all. Caddy serves the live build, and schema changes go through migrations in git.
 ---
+
+## Two ways to run it
+
+- **[On your own computer](./getting-started).** Everything is at `localhost`, and nobody else can reach it. One command installs it.
+- **[On a machine for your network](./network).** A server at home or in the office, with HTTPS. Everyone there can open the apps, and coding agents connect from any computer. You choose a name and add one DNS entry first.
+
+You can start on your own computer and switch later.
 
 ## How it works
 

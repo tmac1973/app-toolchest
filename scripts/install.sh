@@ -10,6 +10,7 @@
 #                   HOST (e.g. toolchest.home.arpa). HOST and every name
 #                   under it must resolve to this machine. Written to the
 #                   config file as networkHost, so it is needed only once.
+#                   Also agrees to converting a config file with lanHost.
 #   --name NAME     Unit name prefix (default app-toolchest). Lets a second,
 #                   test install run beside the main one.
 #   --config FILE   Config file (default ~/.config/app-toolchest/config.toml).
@@ -67,6 +68,18 @@ cd "$INSTALL_DIR"
 pnpm install --frozen-lockfile
 
 step "Reading config from $CONFIG_FILE"
+# What a unit override or environment.d sets for the manager, which this shell doesn't see.
+TC_UNIT_ENVIRONMENT="$(systemctl --user show "$NAME.service" -p Environment --value 2>/dev/null || true) $(systemctl --user show-environment 2>/dev/null || true)"
+export TC_UNIT_ENVIRONMENT
+CONVERSION="$(helper conversion ${NETWORK_HOST:+"$NETWORK_HOST"})" || fail "Nothing was changed."
+if [ -n "$CONVERSION" ]; then
+  printf '%s\n\n' "$CONVERSION"
+  if [ -z "$NETWORK_HOST" ]; then
+    [ -t 0 ] || fail "Nothing was changed. To go ahead, run this again with --network HOST."
+    read -r -p "Go ahead? [y/N] " answer
+    case "$answer" in [yY]|[yY][eE][sS]) ;; *) fail "Nothing was changed." ;; esac
+  fi
+fi
 CONFIG_JSON="$(helper check ${NETWORK_HOST:+"$NETWORK_HOST"})" || fail "Nothing was changed."
 cfg() { node -e 'process.stdout.write(String(JSON.parse(process.argv[1])[process.argv[2]] ?? ""))' "$CONFIG_JSON" "$1"; }
 DATA_DIR="$(cfg dataDir)"
@@ -83,7 +96,7 @@ Allow ordinary users to use it, then run this script again:
   echo net.ipv4.ip_unprivileged_port_start=$port | sudo tee /etc/sysctl.d/50-app-toolchest.conf && sudo sysctl --system
 The file keeps the setting after a reboot. It holds for every user and every port from $port up."
 done
-[ -z "$NETWORK_HOST" ] || helper set-network "$NETWORK_HOST"
+helper write-config ${NETWORK_HOST:+"$NETWORK_HOST"}
 echo "data dir:   $DATA_DIR"
 echo "public URL: $PUBLIC_URL"
 
@@ -172,7 +185,7 @@ if [ -n "$HOST" ]; then
     WHERE="this machine"
     [ "$TLS" != proxy ] || WHERE="your proxy"
     echo "Other devices can't open App Toolchest until your DNS sends $HOST and *.$HOST to $WHERE."
-    echo "How to do that: https://tmac1973.github.io/app-toolchest/lan-access"
+    echo "How to do that: https://tmac1973.github.io/app-toolchest/network"
   elif [ "$TLS" = proxy ]; then
     echo "$HOST and the names under it resolve."
   else
@@ -192,7 +205,7 @@ EOF
     cat <<EOF
 
 Send $HOST and *.$HOST from your proxy to port ${CADDY_PORTS[0]} on this machine.
-  Examples: https://tmac1973.github.io/app-toolchest/lan-access#behind-your-own-proxy
+  Examples: https://tmac1973.github.io/app-toolchest/network#behind-your-own-proxy
 Everyone but the proxy ($(cfg trustedProxies)) gets a 403 there.
 
 If the proxy is on another machine, open the port in the firewall: ${CADDY_PORTS[0]}

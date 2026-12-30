@@ -50,7 +50,7 @@ And what it doesn't protect:
 
 ## On the network
 
-Out of the box, only the machine itself can connect. [Network mode](./lan-access) opens App Toolchest to your network over HTTPS, so nobody can read the traffic on the way. These things you should still know:
+Out of the box, only the machine itself can connect. [Network mode](./network) opens App Toolchest to your network over HTTPS, so nobody can read the traffic on the way. These things you should still know:
 
 - Preview and live sites have no login of their own, and neither the preview's dev server nor its source code is private.
 - PocketBase's admin page (`/_/`) is reachable on both addresses of every app. It asks for the superuser login, which App Toolchest generates at random for each app.
@@ -58,11 +58,9 @@ Out of the box, only the machine itself can connect. [Network mode](./lan-access
 
 Use it only on a network where you trust the other devices, and don't expose it to the internet.
 
-The older `lanHost` setting does the same over plain HTTP. There, anyone who can watch the traffic can also read the admin password when you log in, and the session cookie afterwards.
-
 ### The certificate authority
 
-In network mode Caddy signs certificates with its own authority, unless you [supply a certificate](./lan-access#using-your-own-certificate) or use a proxy. A device that trusts it accepts any certificate the authority signs, for any website, not only for App Toolchest. Whoever gets the authority's private key could therefore pose as other sites to your devices. The key is in the data directory, under `caddy/data`, readable only by your user. It never leaves the server: the HTTP port and the certificate page hand out the public certificate alone.
+In network mode Caddy signs certificates with its own authority, unless you [supply a certificate](./network#using-your-own-certificate) or use a proxy. A device that trusts it accepts any certificate the authority signs, for any website, not only for App Toolchest. Whoever gets the authority's private key could therefore pose as other sites to your devices. The key is in the data directory, under `caddy/data`, readable only by your user. It never leaves the server: the HTTP port and the certificate page hand out the public certificate alone.
 
 If the key may have leaked, stop both units, delete `<dataDir>/caddy/data`, run the installer again, and remove the old certificate from your devices.
 

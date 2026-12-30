@@ -29,13 +29,13 @@ If a client can't open a browser for the OAuth step (some desktop apps have this
 
 ## From another machine
 
-This needs [network mode](./lan-access), because OAuth allows plain HTTP only for `localhost`. Use the server's HTTPS address instead; the **Connections** page shows the exact command:
+This needs [network mode](./network), because OAuth allows plain HTTP only for `localhost`. Use the server's HTTPS address instead; the **Connections** page shows the exact command:
 
 ```bash
 claude mcp add -s user --transport http toolchest https://toolchest.home.arpa:8443/mcp
 ```
 
-If App Toolchest signs its own certificates, which is the default in network mode, the machine has to trust them first. [Install the certificate](./lan-access#trusting-the-certificate) there, for the browser you sign in with and for the harness. Claude Code uses the system's certificates as well as its own list. Some other setups don't: Claude Code from npm on Node.js older than 22.15, and many other Node.js programs. Give those the downloaded file:
+If App Toolchest signs its own certificates, which is the default in network mode, the machine has to trust them first. [Install the certificate](./network#trusting-the-certificate) there, for the browser you sign in with and for the harness. Claude Code uses the system's certificates as well as its own list. Some other setups don't: Claude Code from npm on Node.js older than 22.15, and many other Node.js programs. Give those the downloaded file:
 
 ```bash
 NODE_EXTRA_CA_CERTS=~/app-toolchest-ca.crt claude

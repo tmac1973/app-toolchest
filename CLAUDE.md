@@ -16,7 +16,7 @@ Docs change in the same commit as the behaviour they describe. Before committing
 
 - Any MCP tool change (name, description, arguments, annotations, server instructions): run `pnpm docs:gen`, commit the result, and update `templates/*/starter/AGENTS.md` if agents should act differently.
 - Config keys or defaults: `docs/configuration.md`.
-- Install, units, Caddy, LAN, OAuth, templates: their page under `docs/`.
+- Install, units, Caddy, network mode, OAuth, templates: their page under `docs/`.
 - New pages go into the sidebar in `docs/.vitepress/config.mts`.
 
 Tests in `packages/manager/src/docs-sync.test.ts` and `mcp-runtime.test.ts` fail when the tool reference, the config page or `AGENTS.md` fall behind, and the docs build fails on dead links. Don't silence them: fix the docs.

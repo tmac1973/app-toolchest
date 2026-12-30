@@ -3,19 +3,22 @@
  * config the manager will (defaults < config.toml < TC_* environment).
  *
  *   tsx scripts/install-helper.ts config               # resolved config as JSON
- *   tsx scripts/install-helper.ts check [HOST]         # the same, as if networkHost were HOST, after a look at the certificate files
- *   tsx scripts/install-helper.ts set-network HOST     # write networkHost to the config file
+ *   tsx scripts/install-helper.ts conversion [HOST]    # what changes if the config file still has lanHost; nothing otherwise
+ *   tsx scripts/install-helper.ts check [HOST]         # the config as write-config would leave it, after a look at the certificate files
+ *   tsx scripts/install-helper.ts write-config [HOST]  # convert an old config file, and set networkHost to HOST
+ *   tsx scripts/install-helper.ts data-dir             # the data directory, even if the rest of the config is not valid
  *   tsx scripts/install-helper.ts caddyfile            # the host Caddyfile for that config
  *   tsx scripts/install-helper.ts names                # warnings about names that don't lead here
  *   tsx scripts/install-helper.ts certificate          # fingerprint and address of the authority's certificate
  */
 import { lookup } from "node:dns/promises";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { addressesOf } from "../src/addresses.js";
-import { loadConfig, type Config } from "../src/config.js";
+import { convertConfig, setOutside, withNetworkHost, type Conversion } from "../src/config-conversion.js";
+import { loadConfig, readDataDir, type Config } from "../src/config.js";
 import { renderHostCaddyfile } from "../src/routing/caddyfile.js";
 import { readAuthority } from "../src/tls/authority.js";
 import { certificateFiles, checkCertificateFiles } from "../src/tls/files.js";
@@ -23,13 +26,42 @@ import { certificateFiles, checkCertificateFiles } from "../src/tls/files.js";
 const configFile =
   process.env.TC_CONFIG ?? join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "app-toolchest", "config.toml");
 
-/** The config file's text with `networkHost` set to `host`. Everything else stays, comments included. */
-function withNetworkHost(host: string): string {
-  const text = existsSync(configFile) ? readFileSync(configFile, "utf8") : "";
-  const line = `networkHost = ${JSON.stringify(host)}`;
-  const existing = /^[ \t]*networkHost[ \t]*=.*$/m;
-  if (existing.test(text)) return text.replace(existing, () => line);
-  return `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}${line}\n`;
+interface Pending {
+  before: string;
+  after: string;
+  conversion: Conversion | null;
+}
+
+/** What the config file is to become: converted if it is an old one, and with `host` as its networkHost. */
+function pending(host?: string): Pending {
+  const before = existsSync(configFile) ? readFileSync(configFile, "utf8") : "";
+  // install.sh asks systemd what the manager's unit adds to its environment.
+  const outside = setOutside(process.env, process.env.TC_UNIT_ENVIRONMENT ?? "");
+  const conversion = convertConfig(before, outside, host);
+  const text = conversion?.text ?? before;
+  return { before, after: host ? withNetworkHost(text, host) : text, conversion };
+}
+
+/** The config that `pending` leads to. */
+function planned({ before, after, conversion }: Pending): Config {
+  if (after === before) return loadConfig();
+  try {
+    return checked(after);
+  } catch (err) {
+    if (!conversion?.lanHost || !(err as Error).message.includes("networkHost:")) throw err;
+    throw new Error(
+      `${(err as Error).message}\nThe config file has lanHost = ${JSON.stringify(conversion.lanHost)}. Network mode replaces that, and needs a DNS name that leads to this machine together with every name under it. Choose one, then run: scripts/install.sh --network NAME`,
+      { cause: err },
+    );
+  }
+}
+
+/** A name for a copy of the config file that isn't taken. */
+function backupName(): string {
+  const base = `${configFile}.before-network-mode`;
+  let name = base;
+  for (let i = 2; existsSync(name); i++) name = `${base}-${i}`;
+  return name;
 }
 
 /** Read `text` the way the manager will, before the real file changes. */
@@ -67,21 +99,44 @@ async function main(command?: string, argument?: string): Promise<void> {
     case "config":
       process.stdout.write(JSON.stringify(loadConfig(), null, 2) + "\n");
       return;
+    case "conversion": {
+      const plan = pending(argument);
+      if (!plan.conversion?.lanHost) return;
+      const { publicUrl, caddyPort, httpsPort, networkHost, tls } = planned(plan);
+      const { lanHost, removed } = plan.conversion;
+      console.log(`This install serves your network over plain HTTP (lanHost = ${JSON.stringify(lanHost)}). App Toolchest now does that over HTTPS:
+
+  - The address becomes ${publicUrl}. Port ${caddyPort} only redirects there.
+  - ${tls === "internal" ? "Every device has to trust this server's certificate once, and the" : "The"} firewall has to let port ${httpsPort} in.
+  - You log in again, coding agents sign in again at the new address, and existing git clones need it too.
+  - Apps, their history and their data stay as they are.
+
+In ${configFile}, lanHost becomes networkHost = ${JSON.stringify(networkHost)}${removed.length > 0 ? `, and ${removed.join(" and ")} ${removed.length > 1 ? "go" : "goes"}` : ""}. A copy of the old file stays beside it.`);
+      return;
+    }
     case "check": {
-      const config = argument ? checked(withNetworkHost(argument)) : loadConfig();
+      const config = planned(pending(argument));
       const files = certificateFiles(config);
       if (files) checkCertificateFiles(files);
       process.stdout.write(JSON.stringify(config, null, 2) + "\n");
       return;
     }
-    case "set-network": {
-      if (!argument) throw new Error("set-network needs a host name");
-      const text = withNetworkHost(argument);
-      checked(text);
+    case "write-config": {
+      const plan = pending(argument);
+      if (plan.after === plan.before) return;
+      planned(plan);
       mkdirSync(dirname(configFile), { recursive: true });
-      writeFileSync(configFile, text);
+      if (plan.conversion) {
+        const copy = backupName();
+        copyFileSync(configFile, copy);
+        console.log(`Converted ${configFile}. The old one is ${copy}`);
+      }
+      writeFileSync(configFile, plan.after);
       return;
     }
+    case "data-dir":
+      process.stdout.write(readDataDir());
+      return;
     case "caddyfile":
       process.stdout.write(renderHostCaddyfile(loadConfig()));
       return;
@@ -99,7 +154,7 @@ async function main(command?: string, argument?: string): Promise<void> {
       return;
     }
     default:
-      throw new Error("usage: install-helper config|check [HOST]|set-network HOST|caddyfile|names|certificate");
+      throw new Error("usage: install-helper config|conversion [HOST]|check [HOST]|write-config [HOST]|data-dir|caddyfile|names|certificate");
   }
 }
 

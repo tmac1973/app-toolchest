@@ -51,9 +51,31 @@ git pull --ff-only
 scripts/install.sh
 ```
 
-The installer checks the prerequisites again, installs dependencies, builds, fetches a new Caddy if the pinned version changed, builds the images of new template versions, and restarts both units. The manager updates its database when it starts and then brings your apps back up. Settings, connections and tokens stay as they are, so coding agents don't have to sign in again.
+The installer checks the prerequisites again, installs dependencies, builds, fetches a new Caddy if the pinned version changed, builds the images of new template versions, and restarts both units. The manager updates its database when it starts and then brings your apps back up. Settings, connections and tokens stay as they are, so coding agents don't have to sign in again. The one exception is described [below](#network-access-moves-to-https).
 
 If you pass options to the installer, such as `--caddy` or `--no-linger`, pass them every time.
+
+### Network access moves to HTTPS
+
+This concerns you only if your config file has `lanHost` or `appDomain`. App Toolchest used to serve other devices over plain HTTP that way. [Network mode](./network) replaces it, and the manager no longer starts with the old settings. The installer converts them.
+
+It shows what will change and asks before it does anything. Without a terminal, for example in a script, it needs your agreement as an option:
+
+```bash
+scripts/install.sh --network toolchest.home.arpa
+```
+
+In the config file, `lanHost` becomes `networkHost`, and `appDomain` and `publicUrl` go. Everything else stays, comments included, and the old file is kept beside it as `config.toml.before-network-mode`. Apps keep their code, history and data. Afterwards:
+
+- The address is `https://<name>:8443`. The old one redirects there.
+- Open port 8443 in the server's firewall, and [trust the certificate](./network#trusting-the-certificate) on each device.
+- Log in again, and have your coding agents sign in at the new address. Git clones need the app's new address, which `app_connect` and the app's page show.
+
+Sometimes the installer stops instead, without changing anything, and says what to do:
+
+- **`lanHost` is an IP address or a single word.** Network mode needs [a name with a dot in it](./network#choose-a-name). Choose one and pass it with `--network`.
+- **`publicUrl` or `appDomain` is an address of your own.** Then you probably run a reverse proxy, and the installer shows the [settings for that](./network#behind-your-own-proxy).
+- **`TC_LAN_HOST`, `TC_APP_DOMAIN` or `TC_PUBLIC_URL` is set** in your environment or in an override of the systemd unit. Remove it there, since the installer doesn't change those.
 
 ## Check it
 
@@ -101,6 +123,12 @@ cp -a --reflink=auto ~/app-toolchest-before-update ~/.local/share/app-toolchest
 cd ~/app-toolchest
 git switch --detach <the commit you noted>
 scripts/install.sh
+```
+
+If the update converted your config file, put the old one back before you run the installer:
+
+```bash
+cp ~/.config/app-toolchest/config.toml.before-network-mode ~/.config/app-toolchest/config.toml
 ```
 
 If you created an app after the backup, its container is still there, but the manager no longer knows it. Remove it with `podman rm -f tc-app-<name>`.

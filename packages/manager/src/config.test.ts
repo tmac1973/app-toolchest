@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { listenAddress, loadConfig } from "./config.js";
+import { listenAddress, loadConfig, readDataDir } from "./config.js";
 
 const home = "/home/test";
 const missingFile = "/nonexistent/config.toml";
@@ -21,7 +21,6 @@ describe("loadConfig", () => {
       dataDir: "/home/test/.local/share/app-toolchest",
       listen: "127.0.0.1:7700",
       publicUrl: "http://localhost:8080",
-      appDomain: "localhost",
       caddyAdmin: "http://127.0.0.1:2019",
       caddyPort: 8080,
       httpsPort: 8443,
@@ -30,14 +29,13 @@ describe("loadConfig", () => {
       podmanSocket: "/run/user/1000/podman/podman.sock",
       allowExec: true,
     });
-    expect(c.lanHost).toBeUndefined();
   });
 
   it("lets the file override defaults and env override the file", () => {
-    const configFile = tomlFile('dataDir = "~/tc-data"\ncaddyPort = 9090\nlanHost = "devbox.lan"\n');
+    const configFile = tomlFile('dataDir = "~/tc-data"\ncaddyPort = 9090\nlisten = "127.0.0.1:7701"\n');
     const c = loadConfig({ env: { TC_CADDY_PORT: "18080" }, home, configFile });
     expect(c.dataDir).toBe("/home/test/tc-data");
-    expect(c.lanHost).toBe("devbox.lan");
+    expect(c.listen).toBe("127.0.0.1:7701");
     expect(c.caddyPort).toBe(18080);
   });
 
@@ -86,6 +84,25 @@ describe("loadConfig", () => {
   });
 });
 
+describe("settings from before network mode", () => {
+  it.each([
+    ['lanHost = "box.lan"\n', {}, /lanHost in .*config\.toml is a setting App Toolchest no longer has\. Run scripts\/install\.sh/],
+    ['appDomain = "localhost"\n', {}, /appDomain in /],
+    ["", { TC_LAN_HOST: "box.lan" }, /TC_LAN_HOST in the environment/],
+    ["", { TC_APP_DOMAIN: "localhost" }, /TC_APP_DOMAIN in the environment/],
+  ])("refuses %j with %j and names the installer", (toml, env, message) => {
+    expect(() => loadConfig({ env, home, configFile: tomlFile(toml) })).toThrow(message);
+  });
+
+  it("finds the data directory of a config it would refuse", () => {
+    const at = (toml: string, env = {}) => readDataDir({ env, home, configFile: tomlFile(toml) });
+    expect(at('lanHost = "10.0.0.1"\ndataDir = "~/apps"\nnonsense = 1\n')).toBe("/home/test/apps");
+    expect(at('lanHost = "10.0.0.1"\n')).toBe("/home/test/.local/share/app-toolchest");
+    expect(at('dataDir = "/srv/a"\n', { TC_DATA_DIR: "/srv/b" })).toBe("/srv/b");
+    expect(() => at("dataDir = 5\n")).toThrow(/not a path/);
+  });
+});
+
 describe("networkHost", () => {
   const load = (env: Record<string, string>, toml?: string) =>
     loadConfig({ env, home, configFile: toml === undefined ? missingFile : tomlFile(toml) });
@@ -94,7 +111,6 @@ describe("networkHost", () => {
     expect(load({ TC_NETWORK_HOST: "Box.Home.Arpa" })).toMatchObject({
       networkHost: "box.home.arpa",
       publicUrl: "https://box.home.arpa:8443",
-      appDomain: "box.home.arpa",
     });
     expect(load({}, 'networkHost = "192.168.1.20.nip.io"\nhttpsPort = 443\n').publicUrl).toBe("https://192.168.1.20.nip.io");
   });
@@ -114,9 +130,8 @@ describe("networkHost", () => {
   });
 
   it("refuses the settings it replaces, wherever they come from", () => {
-    expect(() => load({ TC_NETWORK_HOST: "box.lan", TC_LAN_HOST: "box.lan" })).toThrow(/lanHost can't be set together/);
-    expect(() => load({ TC_NETWORK_HOST: "box.lan" }, 'publicUrl = "http://localhost:8080"\nappDomain = "localhost"\n')).toThrow(
-      /publicUrl, appDomain can't be set together with networkHost.*TC_PUBLIC_URL, TC_APP_DOMAIN/,
+    expect(() => load({ TC_NETWORK_HOST: "box.lan" }, 'publicUrl = "http://localhost:8080"\n')).toThrow(
+      /publicUrl can't be set together with networkHost.*TC_PUBLIC_URL/,
     );
     expect(() => load({ TC_NETWORK_HOST: "box.lan", TC_CADDY_PORT: "8443" })).toThrow(/both 8443/);
   });

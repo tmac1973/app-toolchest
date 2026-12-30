@@ -6,7 +6,6 @@ import { PassThrough } from "node:stream";
 import type { agentApi } from "@toolchest/shared";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
-import { addressesOf } from "../addresses.js";
 import type { AgentClient } from "../apps/agent-client.js";
 import type { Terminal } from "../apps/terminal.js";
 import { createSession, SESSION_COOKIE } from "../auth/session.js";
@@ -30,7 +29,6 @@ beforeAll(async () => {
     TC_LISTEN: `127.0.0.1:${port}`,
     TC_PUBLIC_URL: ORIGIN,
     TC_CADDY_PORT: "8080",
-    TC_LAN_HOST: "192.168.1.20",
   });
   ({ server } = await startManager(deps));
   base = `127.0.0.1:${port}`;
@@ -78,10 +76,6 @@ const nextMessage = (ws: WebSocket) =>
   new Promise<string>((resolve) => ws.once("message", (d: Buffer) => resolve(d.toString())));
 
 describe("terminal WebSocket", () => {
-  it("lists the public URL origin and the LAN origin", () => {
-    expect(addressesOf(deps.config).origins).toEqual([ORIGIN, "http://192.168.1.20:8080"]);
-  });
-
   it("refuses a socket without a session with 401", async () => {
     expect(await connect("/apps/shop/terminal/ws", { origin: ORIGIN })).toBe(401);
   });
@@ -100,7 +94,7 @@ describe("terminal WebSocket", () => {
   it("bridges bytes both ways, resizes, and closes the shell with the socket", async () => {
     const term = fakeTerminal();
     const open = vi.spyOn(deps.apps, "openTerminal").mockResolvedValue(term);
-    const ws = await connect("/apps/shop/terminal/ws", { cookie, origin: "http://192.168.1.20:8080" });
+    const ws = await connect("/apps/shop/terminal/ws", { cookie, origin: ORIGIN });
     if (typeof ws === "number") throw new Error(`refused with ${ws}`);
     expect(open).toHaveBeenCalledWith("shop");
 
