@@ -121,17 +121,15 @@ describe("CaddyAdmin", () => {
     expect(await caddy.routeIds()).toEqual([]);
   });
 
-  it("syncAll drops stale tc- routes, keeps others, adds LAN variants", async () => {
+  it("syncAll drops stale tc- routes, keeps others", async () => {
     fake.routes.unshift({ "@id": "tc-old-live" }, { "@id": "someone-elses" });
-    const caddy = new CaddyAdmin(cfg({ TC_LAN_HOST: "devbox.lan" }));
+    const caddy = new CaddyAdmin(cfg());
     await caddy.syncAll([{ name: "game", previewPort: 41000, livePort: 41001 }]);
     expect((await caddy.routeIds()).sort()).toEqual(
-      ["someone-elses", "tc-game-live", "tc-game-preview", "tc-manager-lan"].sort(),
+      ["someone-elses", "tc-game-live", "tc-game-preview"],
     );
     const live = fake.routes.find((r) => r["@id"] === "tc-game-live") as { match: { host: string[] }[] };
-    expect(live.match[0]!.host).toEqual(["game.localhost", "game.devbox.lan"]);
-    const lan = fake.routes.find((r) => r["@id"] === "tc-manager-lan");
-    expect(JSON.stringify(lan)).toContain("127.0.0.1:7700");
+    expect(live.match[0]!.host).toEqual(["game.localhost"]);
   });
 
   it("makes one change at a time, and repeats one that lost its connection", async () => {
@@ -189,13 +187,10 @@ describe("renderHostCaddyfile", () => {
     expect(renderHostCaddyfile(defaults)).toBe(file);
   });
 
-  it("listens on loopback only unless a LAN host is set", () => {
+  it("listens on loopback only without network mode", () => {
     const local = renderHostCaddyfile(cfg());
     expect(local).toContain("default_bind 127.0.0.1");
     expect(local).toMatch(/servers 127\.0\.0\.1:\d+ \{/);
-    const lan = renderHostCaddyfile(cfg({ TC_LAN_HOST: "192.168.1.20" }));
-    expect(lan).not.toContain("default_bind");
-    expect(lan).toMatch(/servers :\d+ \{/);
   });
 
   it("can turn off config persistence for tests", () => {

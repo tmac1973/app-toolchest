@@ -3,7 +3,10 @@
 # through Caddy, restart it, run scripts/uninstall.sh, and check that nothing
 # but the data directory is left. CI runs this on a clean machine.
 #
-#   scripts/install-smoke.sh [--name NAME --config FILE]
+#   scripts/install-smoke.sh [--name NAME --config FILE] [--network HOST]
+#
+#   --network HOST  Install in network mode. HOST and check.HOST have to
+#                   resolve to this machine, for example through /etc/hosts.
 #
 # It refuses to run where App Toolchest is or was installed. To try it on such
 # a machine, give it a name and a config file of its own, with a dataDir that
@@ -12,10 +15,12 @@ set -euo pipefail
 
 NAME=app-toolchest
 CONFIG_FILE=
+NETWORK_HOST=
 while [ $# -gt 0 ]; do
   case "$1" in
     --name) NAME="$2"; shift 2 ;;
     --config) CONFIG_FILE="$(realpath -m "$2")"; shift 2 ;;
+    --network) NETWORK_HOST="${2:?--network needs a host name}"; shift 2 ;;
     -h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
@@ -48,11 +53,18 @@ fi
 
 options=(--name "$NAME")
 [ -z "$CONFIG_FILE" ] || options+=(--config "$CONFIG_FILE")
+if [ -n "$NETWORK_HOST" ]; then
+  for host in "$NETWORK_HOST" "check.$NETWORK_HOST"; do
+    getent hosts "$host" >/dev/null || fail "$host does not resolve. Add it to /etc/hosts for this test."
+  done
+fi
+CA_FILE="$(mktemp)"
 
 INSTALLED=0
 finish() {
   code=$?
   trap - EXIT
+  rm -f "$CA_FILE"
   if [ "$code" != 0 ] && [ "$INSTALLED" = 1 ]; then
     systemctl --user --no-pager --full status "${UNITS[@]}" || true
     for unit in "${UNITS[@]}"; do journalctl --user -u "$unit" --no-pager -n 50 || true; done
@@ -66,19 +78,46 @@ trap finish EXIT
 
 step "Installing"
 INSTALLED=1
-"$INSTALL_DIR/scripts/install.sh" "${options[@]}"
+"$INSTALL_DIR/scripts/install.sh" "${options[@]}" ${NETWORK_HOST:+--network "$NETWORK_HOST"}
 
 # Not through pnpm, which prints lines of its own on GitHub Actions.
-CONFIG_JSON="$(cd "$INSTALL_DIR/packages/manager" && TC_CONFIG="${CONFIG_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/app-toolchest/config.toml}" \
-  node_modules/.bin/tsx --conditions=source scripts/install-helper.ts config)"
+helper() {
+  (cd "$INSTALL_DIR/packages/manager" && TC_CONFIG="${CONFIG_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/app-toolchest/config.toml}" \
+    node_modules/.bin/tsx --conditions=source scripts/install-helper.ts "$1")
+}
+CONFIG_JSON="$(helper config)"
 cfg() { node -e 'process.stdout.write(String(JSON.parse(process.argv[1])[process.argv[2]] ?? ""))' "$CONFIG_JSON" "$1"; }
 [ "$(cfg dataDir)" = "$DATA_DIR" ] || fail "Installed into $(cfg dataDir), not $DATA_DIR."
 PUBLIC_URL="$(cfg publicUrl)"
 port_of() { grep -oE '[0-9]+/?$' <<<"$1" | tr -d /; }
 PORTS=("$(port_of "$(cfg listen)")" "$(cfg caddyPort)" "$(port_of "$(cfg caddyAdmin)")")
+CURL=(curl -fsS)
+if [ -n "$NETWORK_HOST" ]; then
+  [ "$(cfg networkHost)" = "$NETWORK_HOST" ] || fail "The config file says networkHost is $(cfg networkHost)."
+  PORTS+=("$(cfg httpsPort)")
+  CURL+=(--cacert "$CA_FILE")
+fi
 
 main_pid() { systemctl --user show "$1" -p MainPID --value; }
 listening() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+
+# As on a device that has not been here before: fetch the certificate over plain HTTP, compare, trust.
+check_network() {
+  local http caddy_port redirect
+  caddy_port="$(cfg caddyPort)"
+  http="http://$NETWORK_HOST:$caddy_port"
+  curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "$http/ca.crt" -o "$CA_FILE" || fail "$http/ca.crt does not answer."
+  [ "$(openssl x509 -noout -fingerprint -sha256 -in "$CA_FILE" | sed 's/.*=//')" = "$(helper certificate | head -n1)" ] ||
+    fail "$http/ca.crt is not the certificate the installer names."
+  ! grep -q 'PRIVATE KEY' "$CA_FILE" || fail "$http/ca.crt has a private key in it."
+  ok "/ca.crt is the authority's certificate"
+  if curl -fsS "$PUBLIC_URL/api/info" >/dev/null 2>&1; then fail "$PUBLIC_URL is trusted without the certificate, so this proves nothing."; fi
+  for host in localhost "$NETWORK_HOST"; do
+    redirect="$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "http://$host:$caddy_port/setup")"
+    [ "$redirect" = "307 $PUBLIC_URL/setup" ] || fail "http://$host:$caddy_port/setup answers: $redirect"
+  done
+  ok "plain HTTP only redirects"
+}
 
 check_running() {
   for unit in "${UNITS[@]}"; do
@@ -87,9 +126,11 @@ check_running() {
   done
   ok "both units are active and enabled"
 
+  [ -z "$NETWORK_HOST" ] || check_network
+
   # Through Caddy, as a browser and an MCP client reach it.
   local info
-  info="$(curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "$PUBLIC_URL/api/info")" || fail "$PUBLIC_URL/api/info does not answer."
+  info="$("${CURL[@]}" --retry 30 --retry-delay 1 --retry-all-errors "$PUBLIC_URL/api/info")" || fail "$PUBLIC_URL/api/info does not answer."
   node -e '
     const info = JSON.parse(process.argv[1]);
     if (info.name !== "app-toolchest" || info.mcp_url !== `${process.argv[2]}/mcp`) process.exit(1);
@@ -98,7 +139,7 @@ check_running() {
 
   # Following the redirect from the start page, as on a first visit.
   local page
-  page="$(curl -fsSL -w '\n%{url_effective}' "$PUBLIC_URL/")" || fail "The start page does not answer."
+  page="$("${CURL[@]}" -L -w '\n%{url_effective}' "$PUBLIC_URL/")" || fail "The start page does not answer."
   [ "${page##*$'\n'}" = "$PUBLIC_URL/setup" ] || fail "The first visit ends at ${page##*$'\n'}, not at the setup page."
   grep -q 'name="password"' <<<"$page" || fail "The setup page has no password field."
   ok "a first visit shows the setup page"

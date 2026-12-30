@@ -114,4 +114,11 @@ jobs:
             sleep 1
           done
           systemctl --user show-environment
-      - run: scripts/install-smoke.sh
+      - name: Install, check and uninstall on localhost
+        run: scripts/install-smoke.sh
+      # Beside the data the first one left behind, which the test would refuse to touch.
+      - name: Install, check and uninstall in network mode
+        run: |
+          echo "127.0.0.1 toolchest.test check.toolchest.test" | sudo tee -a /etc/hosts
+          echo "dataDir = \"$RUNNER_TEMP/tc-net/data\"" > "$RUNNER_TEMP/tc-net.toml"
+          scripts/install-smoke.sh --name tc-net --config "$RUNNER_TEMP/tc-net.toml" --network toolchest.test

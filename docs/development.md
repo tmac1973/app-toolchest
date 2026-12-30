@@ -44,7 +44,7 @@ GitHub Actions runs on every push to `main` and on every pull request:
 
 - **Checks**: installs Chromium's libraries from the list in `scripts/check-deps.sh` and checks that Chromium starts (so the list can't quietly go stale), then typecheck, lint, unit tests, build, and a docs build (which fails on broken links).
 - **Podman integration**: the Podman tests on an Ubuntu 26.04 runner with Podman 5, and the Caddy pinned in `deploy/caddy.pin`.
-- **Install**: `scripts/install-smoke.sh` on a clean machine. It runs the installer, opens the setup page through Caddy, restarts the units, uninstalls, and checks that only the data directory is left. The script refuses to run where App Toolchest is installed; [a second install](./install#a-second-test-install) shows how to run it beside one.
+- **Install**: `scripts/install-smoke.sh` on a clean machine, once for `localhost` and once in network mode. It runs the installer, opens the setup page through Caddy, restarts the units, uninstalls, and checks that only the data directory is left. In network mode it also fetches the certificate as a new device would, and trusts nothing else. The script refuses to run where App Toolchest is installed; [a second install](./install#a-second-test-install) shows how to run it beside one.
 
 Dependabot keeps the workflow actions current. It can't see Caddy: to bump it, change `deploy/caddy.pin` (the file says where the checksums come from) and the `caddy:` tag in every `templates/*/image/Containerfile` and in `templates/static/export/Containerfile` together. A unit test fails if they disagree.
 
@@ -63,7 +63,7 @@ The docs live in `docs/` and are published at <https://tmac1973.github.io/app-to
 | what an export contains or how it is made | `docs/export.md`, and the template's `export/README.md` |
 | a template (stack, versions, rules, push or promote behaviour) | `docs/templates/<template>.md`, `docs/upgrading.md` if an upgrade changes how existing apps behave, and the template's `AGENTS.md` and `ADAPT.md` |
 | OAuth, grants or how clients connect | `docs/connect-harness.md` |
-| networking, Caddy or LAN behaviour | `docs/lan-access.md`, `docs/configuration.md` |
+| networking, Caddy or network mode | `docs/network.md`, `docs/configuration.md` |
 | what a client, a container or the network can reach, or how secrets are stored | `docs/trust-model.md` |
 | a new component or a change in how parts talk to each other | `docs/architecture.md` |
 

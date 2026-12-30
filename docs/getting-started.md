@@ -2,6 +2,16 @@
 
 This page takes you from nothing to a first app built by your coding agent. It assumes a Linux machine where you can run rootless Podman.
 
+## Where it runs
+
+| On your own computer | On a machine for your network |
+| --- | --- |
+| Only you use it, at `http://localhost:8080`. | Everyone on your network can use it, at an address like `https://toolchest.home.arpa:8443`. |
+| Nothing to prepare. Your coding agent runs on the same computer. | You choose a name, add a DNS entry and trust a certificate. Coding agents connect from any computer. |
+| Follow this page. | Follow [Running it for your network](./network), then come back for [step 3](#_3-connect-your-coding-agent), with your address instead of `localhost`. |
+
+You can switch from the first to the second later, and keep your apps.
+
 ## 1. Install
 
 Install the prerequisites (Node.js 26, pnpm, Podman, git, and a few libraries for headless Chromium). The installer downloads Caddy itself. [Installing](./install#what-you-need) has the commands for Debian, Ubuntu, Fedora and Rocky Linux, and `scripts/check-deps.sh` tells you what's still missing. Then:

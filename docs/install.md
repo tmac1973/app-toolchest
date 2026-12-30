@@ -70,13 +70,15 @@ sudo dnf install nspr nss nss-util atk at-spi2-atk at-spi2-core dbus-libs libX11
 
 You don't need to install Caddy. The installer downloads the release pinned in [`deploy/caddy.pin`](https://github.com/tmac1973/app-toolchest/blob/main/deploy/caddy.pin) from Caddy's GitHub releases, checks its SHA-512, and puts it in `<dataDir>/bin/caddy`. That way every install runs the exact Caddy that CI tests, whatever your distribution ships.
 
-To use a Caddy you installed yourself instead, pass its path: `scripts/install.sh --caddy /usr/bin/caddy`. It has to be 2.7 or newer, or 2.8 if you run App Toolchest [behind a proxy](./lan-access#behind-your-own-proxy); the Caddy in Debian's and Ubuntu's own repositories (2.6) is too old.
+To use a Caddy you installed yourself instead, pass its path: `scripts/install.sh --caddy /usr/bin/caddy`. It has to be 2.7 or newer, or 2.8 if you run App Toolchest [behind a proxy](./network#behind-your-own-proxy); the Caddy in Debian's and Ubuntu's own repositories (2.6) is too old.
 
 If a distribution package already runs a system-wide Caddy (`caddy.service`), turn it off with `sudo systemctl disable --now caddy`. Its admin API takes port 2019, which App Toolchest's Caddy needs. `scripts/check-deps.sh` warns you about this.
 
 The first install downloads Caddy and a headless Chromium (for preview screenshots) and builds the template image, which takes a few minutes.
 
 ## Install
+
+This is the install for one computer. For a machine that other devices use, choose a name and set up DNS first: see [Running it for your network](./network).
 
 ```bash
 git clone https://github.com/tmac1973/app-toolchest.git ~/app-toolchest
@@ -105,7 +107,7 @@ Defaults work for a single machine. To use App Toolchest from other devices as w
 scripts/install.sh --network toolchest.home.arpa
 ```
 
-[LAN access](./lan-access) explains what the name needs and how devices come to trust the server. If you have a certificate or a reverse proxy already, it shows how to use those instead.
+[Running it for your network](./network) explains what the name needs and how devices come to trust the server. If you have a certificate or a reverse proxy already, it shows how to use those instead.
 
 To change ports or the data directory, write `~/.config/app-toolchest/config.toml` and run the installer again. [Configuration](./configuration) lists every setting.
 
@@ -137,7 +139,7 @@ EOF
 scripts/install.sh --name tc-test --config /tmp/tc-test.toml --no-linger
 ```
 
-`scripts/install-smoke.sh --name tc-test --config /tmp/tc-test.toml` installs, checks and uninstalls such an install in one go. CI runs the same script on a clean machine.
+`scripts/install-smoke.sh --name tc-test --config /tmp/tc-test.toml` installs, checks and uninstalls such an install in one go. With `--network HOST` it does that in network mode; leave `publicUrl` out of the file then, and make `HOST` and `check.HOST` resolve to the machine. CI runs the script both ways on a clean machine.
 
 ## Uninstall
 
@@ -153,5 +155,6 @@ Without `--purge`, running `scripts/install.sh` again picks everything up where 
 - **`Podman must work rootless`**: run `podman info` and fix what it reports first. On most distributions that means installing `slirp4netns` or `passt`, and having entries for your user in `/etc/subuid` and `/etc/subgid`.
 - **`Chromium is missing shared libraries`**: install the packages the message lists (the same lists are above), then run `scripts/check-deps.sh --browser` to check again.
 - **The manager won't start**: `journalctl --user -u app-toolchest -n 50`. A port in use is the usual cause; change `listen`, `caddyPort` or `caddyAdmin`.
+- **`… is a setting App Toolchest no longer has`** in the manager's log: the code was updated without running `scripts/install.sh`, which converts the config file. [Upgrading](./upgrading#network-access-moves-to-https) has the details.
 - **Apps answer "No app here"**: the manager re-adds routes when it starts, so `systemctl --user restart app-toolchest` fixes routes lost some other way.
 - **Changed `caddyPort`, `httpsPort` or `networkHost`**: run the installer again. It rewrites the Caddyfile and clears Caddy's autosaved config so the change takes effect.

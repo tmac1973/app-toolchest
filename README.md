@@ -21,6 +21,13 @@ It comes with three opinionated templates. All use **Vite + TypeScript** on the 
 
 You need Linux with systemd, Node.js 26, pnpm, rootless Podman 4.9+ and git. The installer downloads a pinned Caddy itself. Debian 13, Ubuntu 24.04+, Fedora and Rocky Linux 9+ are tested; [Installing](docs/install.md#what-you-need) has the package commands for each, and `scripts/check-deps.sh` tells you what's missing.
 
+There are two ways to run it:
+
+| On your own computer | On a machine for your network |
+| --- | --- |
+| Only you use it, at `http://localhost:8080`. Nothing to prepare. | Everyone on your network can use it over HTTPS, and coding agents connect from any computer. Choose a name and add a DNS entry first. |
+| Continue here. | See [Running it for your network](docs/network.md). |
+
 ```bash
 git clone https://github.com/tmac1973/app-toolchest.git ~/app-toolchest
 cd ~/app-toolchest
@@ -44,7 +51,7 @@ The full documentation is at **<https://tmac1973.github.io/app-toolchest/>**. Th
 - [Getting started](docs/getting-started.md): from nothing to a first app
 - [Installing](docs/install.md): prerequisites, configuration, updates, uninstall
 - [Connecting a coding harness](docs/connect-harness.md): Claude Code, other MCP clients, grants, auditing
-- [LAN access](docs/lan-access.md): reaching the UI and apps from other devices over HTTPS
+- [Running it for your network](docs/network.md): DNS, certificates, and opening apps on other devices over HTTPS
 - [Configuration](docs/configuration.md): every setting
 - [Trust model](docs/trust-model.md): what a connected agent can do, and what the container does and does not protect
 - The templates [web-pocketbase](docs/templates/web-pocketbase.md), [static](docs/templates/static.md) and [node-sqlite](docs/templates/node-sqlite.md): what's in an app

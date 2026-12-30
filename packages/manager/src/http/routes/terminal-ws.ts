@@ -28,7 +28,7 @@ export function terminalWsRoutes(upgradeWebSocket: UpgradeWebSocket): Hono<AppEn
     async (c, next) => {
       if (!c.var.session) return c.text("Log in first.", 401);
       const origin = c.req.header("origin");
-      if (!origin || !addressesOf(c.var.deps.config).origins.includes(origin)) return c.text("Origin not allowed.", 403);
+      if (origin !== addressesOf(c.var.deps.config).origin) return c.text("Origin not allowed.", 403);
       if (!c.var.deps.config.allowExec) return c.text(SHELL_OFF, 403);
       const app = c.var.deps.apps.get(c.req.param("app"));
       if (!app) return c.text("No such app.", 404);

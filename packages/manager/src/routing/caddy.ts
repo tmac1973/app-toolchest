@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { addressesOf, type Sites } from "../addresses.js";
-import { listenAddress, type Config } from "../config.js";
+import type { Config } from "../config.js";
 import { CLIENT_IP_HEADER } from "../http/client-ip.js";
 import { SERVER } from "./caddyfile.js";
 
@@ -9,7 +9,6 @@ const ROUTES_PATH = `/config/apps/http/servers/${SERVER}/routes`;
 const ID_PREFIX = "tc-";
 /** Waits before a change that lost its connection to Caddy is made again. */
 const RETRY_MS = [50, 250];
-const MANAGER_LAN_ID = "tc-manager-lan";
 
 export class CaddyError extends Error {
   constructor(
@@ -46,7 +45,7 @@ export class CaddyAdmin {
   }
 
   /** Hostnames for an app's live and preview sites. */
-  hosts(app: string): Sites<string[]> {
+  hosts(app: string): Sites<string> {
     return addressesOf(this.config).appHosts(app);
   }
 
@@ -68,16 +67,10 @@ export class CaddyAdmin {
   }
 
   /**
-   * Make Caddy's `tc-*` routes match exactly these apps (plus the
-   * manager's route for its LAN host, if it has one). Idempotent.
+   * Make Caddy's `tc-*` routes match exactly these apps. Idempotent.
    */
   async syncAll(apps: RoutedApp[]): Promise<void> {
     const wanted = apps.flatMap((a) => this.appRoutes(a));
-    const { managerHosts } = addressesOf(this.config);
-    if (managerHosts.length > 0) {
-      const { hostname, port } = listenAddress(this.config);
-      wanted.push(this.proxyRoute(MANAGER_LAN_ID, managerHosts, port, hostname));
-    }
     const wantedIds = new Set(wanted.map((r) => r["@id"]));
     for (const id of await this.routeIds()) {
       if (id.startsWith(ID_PREFIX) && !wantedIds.has(id)) await this.removeRoute(id);
@@ -128,16 +121,16 @@ export class CaddyAdmin {
    * A site's route. With a proxy in front it only matches what comes from
    * there: these routes come before the Caddyfile's, whose 403 then answers.
    */
-  private proxyRoute(id: string, hosts: string[], port: number, hostname = "127.0.0.1"): Route {
+  private proxyRoute(id: string, host: string, port: number): Route {
     const { trustedProxies } = this.config;
     return {
       "@id": id,
-      match: [{ host: hosts, ...(trustedProxies ? { remote_ip: { ranges: trustedProxies } } : {}) }],
+      match: [{ host: [host], ...(trustedProxies ? { remote_ip: { ranges: trustedProxies } } : {}) }],
       handle: [
         {
           handler: "reverse_proxy",
           headers: { request: { set: { [CLIENT_IP_HEADER]: ["{http.vars.client_ip}"] } } },
-          upstreams: [{ dial: `${hostname}:${port}` }],
+          upstreams: [{ dial: `127.0.0.1:${port}` }],
         },
       ],
       terminal: true,

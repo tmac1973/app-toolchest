@@ -33,8 +33,7 @@ helper() { (cd "$INSTALL_DIR/packages/manager" && node_modules/.bin/tsx --condit
 
 DATA_DIR=""
 if [ -d "$INSTALL_DIR/node_modules" ]; then
-  DATA_DIR="$(helper config |
-    node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).dataDir))')"
+  DATA_DIR="$(helper data-dir)"
 fi
 
 echo "==> Stopping and removing the units"
