@@ -163,15 +163,11 @@ describe("MCP runtime tools against a real app", () => {
     "shows a failed npm ci in app_sync_status, then recovers",
     async () => {
       // The classic mistake: a dependency added to package.json without `npm install`.
-      // A whitespace change to the lockfile makes the agent run npm ci, which refuses.
       const pkgPath = join(work, "package.json");
-      const lockPath = join(work, "package-lock.json");
       const goodPkg = readFileSync(pkgPath, "utf8");
-      const goodLock = readFileSync(lockPath, "utf8");
       const pkg = JSON.parse(goodPkg) as { dependencies?: Record<string, string> };
       pkg.dependencies = { ...pkg.dependencies, "left-pad": "1.3.0" };
       writeFileSync(pkgPath, JSON.stringify(pkg, null, 2));
-      writeFileSync(lockPath, goodLock.replace(/\n$/, "") + "\n\n");
       const bad = await commitAndPush("chore: dependency without lockfile");
 
       const failed = await waitSync(bad);
@@ -181,8 +177,7 @@ describe("MCP runtime tools against a real app", () => {
       expect(lastJob.logTail).toMatch(/npm (ci|error)/i);
 
       writeFileSync(pkgPath, goodPkg);
-      writeFileSync(lockPath, goodLock);
-      const fixed = await commitAndPush("fix: restore lockfile");
+      const fixed = await commitAndPush("fix: remove the dependency");
       expect(await waitSync(fixed)).toMatchObject({ state: "synced" });
     },
     LONG.timeout,

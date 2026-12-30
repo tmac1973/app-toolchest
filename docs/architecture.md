@@ -80,7 +80,7 @@ If anything fails or is cancelled before the marker is gone, the agent restores 
 
 1. The harness calls `app_connect` and clones the app's repo with an app-scoped token.
 2. It edits locally and pushes to `main`.
-3. The manager's post-receive step tells the agent to sync: check out the commit into `/app/src`, run `npm ci` if the lockfile changed, and restart the preview's PocketBase if migrations or hooks changed (PocketBase applies new migrations as it starts). Vite hot-reloads the rest.
+3. The manager's post-receive step tells the agent to sync: check out the commit into `/app/src`, run `npm ci` if the lockfile or the packages in `package.json` changed, and restart the preview's PocketBase if migrations or hooks changed (PocketBase applies new migrations as it starts). Vite hot-reloads the rest.
 4. The harness polls `app_sync_status`, then looks with `preview_screenshot` and `preview_console`.
 5. `app_promote` starts a job that builds and publishes to the live URL; the harness polls `job_status`.
 

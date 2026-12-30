@@ -1,6 +1,6 @@
 # The web-pocketbase template
 
-Every app is created from a template: a container image plus a starter repository. `web-pocketbase` 2.2.0 is the default, for apps with accounts or data. For games and tools that store nothing on the server, there is the lighter [`static`](./static) template, and [`node-sqlite`](./node-sqlite) is for apps that need server code of their own. You can also [write your own](./authoring).
+Every app is created from a template: a container image plus a starter repository. `web-pocketbase` 2.2.1 is the default, for apps with accounts or data. For games and tools that store nothing on the server, there is the lighter [`static`](./static) template, and [`node-sqlite`](./node-sqlite) is for apps that need server code of their own. You can also [write your own](./authoring).
 
 New apps get the newest version. An existing app keeps the one it was created with until you [upgrade it](#upgrading-an-app).
 
@@ -49,7 +49,7 @@ To try something on realistic data, use **Copy live data to preview** on the app
 ## What happens on a push
 
 1. The manager checks the commit out into the container's `/app/src`. The agent makes sure the required files and scripts are there.
-2. If `package-lock.json` changed, the agent runs `npm ci`. A lockfile that doesn't match `package.json` fails the sync, and `app_sync_status` shows npm's error.
+2. If `package-lock.json` or the packages in `package.json` changed, the agent runs `npm ci`. A lockfile that doesn't match `package.json` fails the sync, and `app_sync_status` shows npm's error.
 3. If `pb_migrations/` or `pb_hooks/` changed, the preview's PocketBase restarts and applies new migrations to the preview data.
 4. Vite picks up the rest with hot reload. If the preview doesn't answer on its port within 30 seconds, the sync fails.
 
@@ -104,6 +104,7 @@ The upgraded app keeps its old `AGENTS.md`, which still describes shared data. A
 
 | Version | Changes |
 | --- | --- |
+| 2.2.1 | A push that changes the packages in `package.json` but not `package-lock.json` now fails with npm's error. Before, the preview took it and the promote failed. |
 | 2.2.0 | Pushes are checked first: one that lacks a required file or script fails with a list of what is missing, and so does one whose preview can't be reached. `package-lock.json` is now required on preview too, as it always was for a promote. New apps can start [empty](../import-a-project). |
 | 2.1.0 | The container's agent shares more of its code with the other templates. Nothing changes for your app, so there is no need to upgrade from 2.0.0. |
 | 2.0.0 | Preview and live have separate PocketBases and data. A promote applies migrations to live data and puts it back if they fail. Logs and restarts know the processes `pocketbase-preview` and `pocketbase-live`; `pocketbase` means both. |

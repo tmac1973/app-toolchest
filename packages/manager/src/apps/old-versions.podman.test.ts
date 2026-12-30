@@ -24,7 +24,7 @@ const imageOf = (version: string) => `localhost/toolchest/web-pocketbase:${versi
 const available: string[] = [];
 {
   const { runtime } = makeDeps();
-  for (const v of ["1.0.0", "1.1.0", "1.2.0", "2.0.0", "2.1.0"]) if (await runtime.imageExists(imageOf(v)).catch(() => false)) available.push(v);
+  for (const v of ["1.0.0", "1.1.0", "1.2.0", "2.0.0", "2.1.0", "2.2.0"]) if (await runtime.imageExists(imageOf(v)).catch(() => false)) available.push(v);
   await runtime.close();
 }
 

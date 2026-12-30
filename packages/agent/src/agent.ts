@@ -7,12 +7,13 @@ import { servedCommit } from "./backends/live-swap.js";
 import { answersOutside, contractProblems, viteServerHint } from "./contract.js";
 import type { BackendDriver } from "./backends/types.js";
 import type { AgentConfig } from "./config.js";
-import { hashFile, readText, writeAtomic } from "./files.js";
+import { hashPackages, readText, writeAtomic } from "./files.js";
 import { JobFailed, JobQueue, type JobContext } from "./jobs.js";
 import type { LogStore } from "./logs.js";
 import { HttpError } from "./http-error.js";
 import { ManagedProcess, processOptions } from "./supervisor.js";
 
+/** What the packages in node_modules were installed from (`hashPackages`). Agents before 2.2.1 and 1.1.1 wrote only the lockfile's part. */
 const LOCK_HASH_FILE = ".tc-lock-hash";
 const VITE_LOG_LINES = 20;
 
@@ -139,7 +140,7 @@ export class Agent {
       throw new JobFailed(`the repository does not fit this app's template: ${problems.join("; ")}. The tool template_guide explains what it needs.`);
     }
 
-    const installed = await this.installIfNeeded(ctx, src);
+    const installed = await this.installIfNeeded(ctx, src, commit !== null);
 
     const backend = await this.backend.afterSync(ctx);
 
@@ -182,19 +183,26 @@ export class Agent {
     throw new JobFailed(error);
   }
 
-  /** `npm ci` when node_modules is missing or the lockfile hash changed. Returns true if it ran. */
-  private async installIfNeeded(ctx: JobContext, dir: string): Promise<boolean> {
-    const lockHash = await hashFile(join(dir, "package-lock.json"));
+  /**
+   * `npm ci` when node_modules is missing, or the lockfile or the packages
+   * package.json asks for changed. Returns true if it ran. The second is for
+   * npm to refuse a package.json its lockfile doesn't match, as a promote
+   * would. Only a push is held to that: a container that starts with packages
+   * from the same lockfile serves its preview.
+   */
+  private async installIfNeeded(ctx: JobContext, dir: string, pushed: boolean): Promise<boolean> {
+    const hashes = await hashPackages(dir);
     const stored = await readText(join(dir, "node_modules", LOCK_HASH_FILE));
-    if (lockHash !== null && stored === lockHash) {
-      ctx.log("package-lock.json unchanged; skipping install");
+    const same = pushed ? stored === hashes?.all : stored?.split(" ")[0] === hashes?.lock;
+    if (hashes !== null && same) {
+      ctx.log("packages unchanged; skipping install");
       return false;
     }
-    const argv = lockHash === null ? [this.config.npmBin, "install"] : [this.config.npmBin, "ci"];
+    const argv = hashes === null ? [this.config.npmBin, "install"] : [this.config.npmBin, "ci"];
     await ctx.run(argv, dir, "dependency install");
-    if (lockHash !== null) {
+    if (hashes !== null) {
       await mkdir(join(dir, "node_modules"), { recursive: true });
-      await writeAtomic(join(dir, "node_modules", LOCK_HASH_FILE), lockHash);
+      await writeAtomic(join(dir, "node_modules", LOCK_HASH_FILE), hashes.all);
     }
     return true;
   }
