@@ -18,6 +18,10 @@ Apps can be told apart in two ways:
 
 **Use ports if you can't**, or don't want to touch your router. Follow [A port for each app](#a-port-for-each-app).
 
+::: tip The installer can ask you
+Run `scripts/install.sh --interactive`, and it walks you through these choices, shows the command that does the same without questions, and installs. A first install asks by itself.
+:::
+
 ## A port for each app
 
 On the server, get [the prerequisites](./install#what-you-need), then:
@@ -354,4 +358,4 @@ They can't read the traffic between other devices and the server, because it is 
 - Coding agents have to sign in again at the new address, and existing git clones need the app's new remote. `app_connect` and the app's page show it. An agent can run [on any machine](./connect-harness#from-another-machine) that reaches the server.
 - Running apps move to a new container, one after the other, so that live reload connects to the right port. Their code and data stay as they are. Stopped apps follow when you start them.
 
-To go back, remove `networkHost` from the config file and run the installer again.
+To go back, run `scripts/install.sh --localhost`. It takes the network settings out of the config file, keeping a copy of the old file.

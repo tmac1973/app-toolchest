@@ -14,6 +14,8 @@ You can switch from the first to the second later, and keep your apps.
 
 ## 1. Install
 
+The installer asks who App Toolchest is for. For this page, press Enter: only this computer.
+
 Install the prerequisites (Node.js 26, pnpm, Podman, git, and a few libraries for headless Chromium). The installer downloads Caddy itself. [Installing](./install#what-you-need) has the commands for Debian, Ubuntu, Fedora and Rocky Linux, and `scripts/check-deps.sh` tells you what's still missing. Then:
 
 ```bash

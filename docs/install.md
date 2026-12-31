@@ -97,6 +97,8 @@ The script checks the prerequisites (and stops with a list of fixes if anything 
 
 It also runs `loginctl enable-linger $USER`, so the units keep running after you log out and start again at boot. If your system doesn't let you do that, the script prints the `sudo` command to run once. Pass `--no-linger` to skip it.
 
+On a first install from a terminal, the script asks who App Toolchest is for, and for a network how apps are told apart and at which address. Press Enter at the first question for this computer only. `--localhost` installs that without asking, and `--interactive` asks again later, with your current settings as the defaults.
+
 When it finishes, open <http://localhost:8080/setup> and create the admin account. That's the only account; there is no sign-up.
 
 The install directory is the checkout you ran the script from, so don't delete it. To update, back up the data directory, pull, and run `scripts/install.sh` again. [Upgrading](./upgrading) has the steps, and says how to go back.

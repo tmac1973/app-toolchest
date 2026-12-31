@@ -84,7 +84,14 @@ trap finish EXIT
 
 step "Installing"
 INSTALLED=1
-"$INSTALL_DIR/scripts/install.sh" "${options[@]}" ${NETWORK_HOST:+--network "$NETWORK_HOST"} ${PORTS_MODE:+--ports}
+# Never the installer's questions, also when this is run from a terminal.
+if [ -n "$NETWORK_HOST" ]; then
+  address=(--network "$NETWORK_HOST")
+  [ -z "$PORTS_MODE" ] || address+=(--ports)
+else
+  address=(--localhost)
+fi
+"$INSTALL_DIR/scripts/install.sh" "${options[@]}" "${address[@]}"
 
 # Not through pnpm, which prints lines of its own on GitHub Actions.
 helper() {

@@ -3,12 +3,14 @@
  * config the manager will (defaults < config.toml < TC_* environment).
  *
  *   tsx scripts/install-helper.ts config               # resolved config as JSON
+ *   tsx scripts/install-helper.ts wizard               # ask on the terminal; prints MODE and, for a network, HOST
  *   tsx scripts/install-helper.ts choose-host [MODE]   # the host for `--network auto`, with why on stderr
  *   tsx scripts/install-helper.ts conversion [HOST] [MODE]    # what changes if the config file still has lanHost; nothing otherwise
  *   tsx scripts/install-helper.ts check [HOST] [MODE]         # the config as write-config would leave it, after a look at the certificate files
  *   tsx scripts/install-helper.ts write-config [HOST] [MODE]  # convert an old config file, and set networkHost and appAddresses
  *
- * HOST and MODE (`port` or `subdomain`) may be empty, which leaves that setting as it is.
+ * HOST and MODE may be empty, which leaves that setting as it is. MODE is `port`, `subdomain`, or
+ * `localhost`, which takes network mode out of the config file.
  *   tsx scripts/install-helper.ts data-dir             # the data directory, even if the rest of the config is not valid
  *   tsx scripts/install-helper.ts caddyfile            # the host Caddyfile for that config
  *   tsx scripts/install-helper.ts names                # warnings about names that don't lead here
@@ -18,12 +20,14 @@ import { lookup } from "node:dns/promises";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { addressesOf } from "../src/addresses.js";
-import { convertConfig, setOutside, withNetworkHost, withSetting, type Conversion } from "../src/config-conversion.js";
+import { convertConfig, setOutside, withNetworkHost, withoutNetwork, withSetting, type Conversion } from "../src/config-conversion.js";
 import { loadConfig, readDataDir, type Config } from "../src/config.js";
 import { chooseHost } from "../src/host-choice.js";
 import { findHosts, hostLeadsElsewhere } from "../src/host-detect.js";
+import { runWizard, type CurrentSetup } from "../src/install-wizard.js";
 import { renderHostCaddyfile } from "../src/routing/caddyfile.js";
 import { readAuthority } from "../src/tls/authority.js";
 import { certificateFiles, checkCertificateFiles } from "../src/tls/files.js";
@@ -43,6 +47,12 @@ function pending(host?: string, mode?: string): Pending {
   const before = existsSync(configFile) ? readFileSync(configFile, "utf8") : "";
   // install.sh asks systemd what the manager's unit adds to its environment.
   const outside = setOutside(process.env, process.env.TC_UNIT_ENVIRONMENT ?? "");
+  if (mode === "localhost") {
+    if (outside.TC_NETWORK_HOST) {
+      throw new Error(`TC_NETWORK_HOST is set in ${outside.TC_NETWORK_HOST} and would keep network mode on. Remove it there.`);
+    }
+    return { before, after: withoutNetwork(before), conversion: null };
+  }
   const conversion = convertConfig(before, outside, host);
   const text = conversion?.text ?? before;
   let after = host ? withNetworkHost(text, host) : text;
@@ -70,8 +80,8 @@ function planned({ before, after, conversion }: Pending): Config {
 }
 
 /** A name for a copy of the config file that isn't taken. */
-function backupName(): string {
-  const base = `${configFile}.before-network-mode`;
+function backupName(reason: string): string {
+  const base = `${configFile}.before-${reason}`;
   let name = base;
   for (let i = 2; existsSync(name); i++) name = `${base}-${i}`;
   return name;
@@ -112,11 +122,47 @@ async function nameWarnings(config: Config): Promise<string[]> {
   return warnings;
 }
 
+/** Ask on stderr and read stdin, so that stdout carries only the answers, for install.sh. */
+async function wizard(): Promise<void> {
+  let current: CurrentSetup = {};
+  try {
+    const { networkHost, appAddresses, tls } = loadConfig();
+    current = { host: networkHost, appAddresses, tls };
+  } catch {
+    // An old config file, which is converted next: ask as for a new install.
+  }
+  // The terminal edits the line and handles Ctrl-C itself.
+  const reader = createInterface({ input: process.stdin, terminal: false });
+  const lines = reader[Symbol.asyncIterator]();
+  try {
+    const choice = await runWizard(
+      {
+        say: (text) => process.stderr.write(`${text}\n`),
+        ask: async (prompt) => {
+          process.stderr.write(prompt);
+          const next = await lines.next();
+          return next.done ? null : next.value;
+        },
+        findHosts: () => findHosts(),
+        hostLeadsElsewhere: (host) => hostLeadsElsewhere(host),
+      },
+      current,
+    );
+    console.log(choice.kind === "localhost" ? "localhost" : `${choice.appAddresses} ${choice.host}`);
+  } finally {
+    reader.close();
+  }
+}
+
 async function main(command?: string, argument?: string, mode?: string): Promise<void> {
   switch (command) {
     case "config":
       process.stdout.write(JSON.stringify(loadConfig(), null, 2) + "\n");
       return;
+    case "wizard": {
+      await wizard();
+      return;
+    }
     case "choose-host": {
       let current: ReturnType<typeof loadConfig> | undefined;
       try {
@@ -167,10 +213,10 @@ In ${configFile}, lanHost becomes networkHost = ${JSON.stringify(networkHost)}${
       if (plan.after === plan.before) return;
       planned(plan);
       mkdirSync(dirname(configFile), { recursive: true });
-      if (plan.conversion) {
-        const copy = backupName();
+      if (plan.conversion || mode === "localhost") {
+        const copy = backupName(plan.conversion ? "network-mode" : "localhost");
         copyFileSync(configFile, copy);
-        console.log(`Converted ${configFile}. The old one is ${copy}`);
+        console.log(`${plan.conversion ? "Converted" : "Took network mode out of"} ${configFile}. The old one is ${copy}`);
       }
       writeFileSync(configFile, plan.after);
       return;
@@ -195,7 +241,7 @@ In ${configFile}, lanHost becomes networkHost = ${JSON.stringify(networkHost)}${
       return;
     }
     default:
-      throw new Error("usage: install-helper config|choose-host [MODE]|conversion|check|write-config [HOST] [MODE]|data-dir|caddyfile|names|certificate");
+      throw new Error("usage: install-helper config|choose-host [MODE]|wizard|conversion|check|write-config [HOST] [MODE]|data-dir|caddyfile|names|certificate");
   }
 }
 

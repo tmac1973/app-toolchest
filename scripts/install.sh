@@ -3,9 +3,16 @@
 # the manager and its host Caddy. Run it as the user who will own the apps,
 # not as root. Re-running it updates an existing install in place.
 #
-#   scripts/install.sh [--network HOST] [--ports | --subdomains] [--name NAME]
-#                      [--config FILE] [--caddy PATH] [--no-linger]
+#   scripts/install.sh [--interactive | --localhost | --network HOST]
+#                      [--ports | --subdomains] [--name NAME] [--config FILE]
+#                      [--caddy PATH] [--no-linger]
 #
+# A first install from a terminal, without any of the network options, asks who
+# App Toolchest is for and at which address.
+#
+#   --interactive   Ask those questions, also on an install there is already.
+#   --localhost     Serve this computer only, and ask nothing. Takes network
+#                   mode out of the config file.
 #   --network HOST  Serve other devices on the network too, over HTTPS, as
 #                   HOST (e.g. toolchest.home.arpa). HOST and every name
 #                   under it must resolve to this machine. Written to the
@@ -33,11 +40,15 @@ LINGER=1
 CADDY_BIN=
 NETWORK_HOST=
 APP_ADDRESSES=
+INTERACTIVE=0
+LOCALHOST=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --network) NETWORK_HOST="${2:?--network needs a host name}"; shift 2 ;;
     --ports) APP_ADDRESSES=port; shift ;;
     --subdomains) APP_ADDRESSES=subdomain; shift ;;
+    --interactive) INTERACTIVE=1; shift ;;
+    --localhost) LOCALHOST=1; shift ;;
     --name) NAME="$2"; shift 2 ;;
     --config) CONFIG_FILE="$2"; shift 2 ;;
     --caddy) CADDY_BIN="$(realpath -m "$2")"; shift 2 ;;
@@ -47,11 +58,26 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$NAME" in *[!a-z0-9-]*|"") echo "--name may only use a-z, 0-9 and -" >&2; exit 2 ;; esac
+if [ "$LOCALHOST" = 1 ] && [ -n "$NETWORK_HOST$APP_ADDRESSES" ]; then
+  echo "--localhost serves this computer only: leave out --network, --ports and --subdomains." >&2; exit 2
+fi
+if [ "$INTERACTIVE" = 1 ]; then
+  [ "$LOCALHOST" = 0 ] && [ -z "$NETWORK_HOST$APP_ADDRESSES" ] ||
+    { echo "--interactive asks for the address: leave out --localhost, --network, --ports and --subdomains." >&2; exit 2; }
+  [ -t 0 ] || { echo "--interactive needs a terminal to ask on." >&2; exit 2; }
+fi
+[ "$LOCALHOST" = 0 ] || APP_ADDRESSES=localhost
 
 INSTALL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONFIG_FILE="$(realpath -m "$CONFIG_FILE")"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 export TC_CONFIG="$CONFIG_FILE"
+
+# A first install, with someone there to answer. An update never stops to ask.
+if [ "$LOCALHOST" = 0 ] && [ -z "$NETWORK_HOST$APP_ADDRESSES" ] && [ -t 0 ] &&
+  [ ! -e "$CONFIG_FILE" ] && [ ! -e "$UNIT_DIR/$NAME.service" ]; then
+  INTERACTIVE=1
+fi
 
 step() { printf '\n==> %s\n' "$*"; }
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
@@ -82,6 +108,12 @@ TC_UNIT_ENVIRONMENT="$(systemctl --user show "$NAME.service" -p Environment --va
 export TC_UNIT_ENVIRONMENT
 # Whether the host was picked here rather than by the owner, who then still has to agree to a conversion.
 CHOSEN=0
+if [ "$INTERACTIVE" = 1 ]; then
+  step "Choosing how App Toolchest is reached"
+  ANSWER="$(helper wizard)" || fail "Nothing was changed."
+  read -r APP_ADDRESSES NETWORK_HOST <<<"$ANSWER"
+  CHOSEN=1
+fi
 if [ "$NETWORK_HOST" = auto ]; then
   CHOSEN=1
   # What was chosen and why goes to the terminal; only the name comes back.

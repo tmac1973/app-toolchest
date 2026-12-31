@@ -43,7 +43,7 @@ const loopbackUrl = z.url().transform((u, ctx) => {
 const networkHost = z.string().transform((s) => s.trim().toLowerCase());
 
 /** Why `host` can't be the network host, or null. */
-function hostProblem(host: string, appAddresses: "subdomain" | "port"): string | null {
+export function hostProblem(host: string, appAddresses: "subdomain" | "port"): string | null {
   const labels = host.split(".");
   const ip = isIP(host);
   const numeric = /^\d+$/.test(labels.at(-1)!);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { convertConfig, setOutside, withNetworkHost, withSetting } from "./config-conversion.js";
+import { convertConfig, setOutside, withNetworkHost, withoutNetwork, withSetting } from "./config-conversion.js";
 
 describe("convertConfig", () => {
   it("leaves a config without the old settings alone", () => {
@@ -91,4 +91,29 @@ it("setOutside looks at the environment and at what systemd reports", () => {
 it("sets another setting, or replaces it", () => {
   expect(withSetting('networkHost = "a.lan"', "appAddresses", "port")).toBe('networkHost = "a.lan"\nappAddresses = "port"\n');
   expect(withSetting('appAddresses = "port" # mine\n', "appAddresses", "subdomain")).toBe('appAddresses = "subdomain" # mine\n');
+});
+
+describe("withoutNetwork", () => {
+  it("takes out what belongs to network mode and leaves the rest", () => {
+    const text = '# mine\ncaddyPort = 80\nnetworkHost = "a.lan"\nappAddresses = "port"\ntls = "proxy"\ntrustedProxies = [\n  "10.0.0.2", # proxy\n]\nhttpsPort = 443\n';
+    expect(withoutNetwork(text)).toBe('# mine\ncaddyPort = 80\nhttpsPort = 443\npublicUrl = "http://localhost"\n');
+  });
+
+  it("names Caddy's port in publicUrl when it is not the usual one", () => {
+    expect(withoutNetwork('networkHost = "a.lan"\ncaddyPort = 8190\n')).toBe('caddyPort = 8190\npublicUrl = "http://localhost:8190"\n');
+    expect(withoutNetwork('networkHost = "a.lan"\ncaddyPort = 8080\n')).toBe("caddyPort = 8080\n");
+  });
+
+  it("drops the address that went with lanHost", () => {
+    expect(withoutNetwork('lanHost = "a.lan"\npublicUrl = "http://a.lan:8080"\n')).toBe("");
+  });
+
+  it("leaves a file without any of it alone, also with its own publicUrl", () => {
+    const text = 'publicUrl = "http://localhost:9000"\n';
+    expect(withoutNetwork(text)).toBe(text);
+  });
+
+  it("asks the owner to edit what it can't", () => {
+    expect(() => withoutNetwork('networkHost = """\na.lan"""\n')).toThrow(/yourself/);
+  });
 });
