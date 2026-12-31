@@ -1,3 +1,4 @@
+import type { HostWatch } from "../host-watch.js";
 import type { HttpBindings } from "@hono/node-server";
 import type { BackupService } from "../apps/backups.js";
 import type { BrowserPool } from "../browser/pool.js";
@@ -39,6 +40,8 @@ export interface Deps {
   browserSessions: SessionStore;
   /** Looks after a certificate the owner supplied. Null when there is none. */
   certificate: CertificateWatch | null;
+  /** Warns when the network host no longer leads here. Only with a port per app. */
+  host?: HostWatch | null;
 }
 
 /** Hono env for the manager app. */

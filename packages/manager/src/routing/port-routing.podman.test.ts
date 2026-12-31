@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { createServer as createTcpServer, type AddressInfo } from "node:net";
@@ -9,7 +9,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import { loadConfig, type Config } from "../config.js";
 import { freePort, startTestCaddy, waitFor } from "../testing/stack.test-helper.js";
+import { testAuthority } from "../testing/certificate.test-helper.js";
 import { readAuthority } from "../tls/authority.js";
+import { certificateFiles, checkCertificateFiles } from "../tls/files.js";
+import { servedCertificate } from "../tls/served.js";
 import { CaddyAdmin, type RoutedApp } from "./caddy.js";
 
 /**
@@ -179,5 +182,44 @@ describe.each([["a name", "box.test"], ["an address", address]])("a port per app
     await admin.removeAppRoutes("shop");
     expect(await admin.serverIds()).toEqual([]);
     await expect(get(app.publicLivePort!)).rejects.toThrow(/ECONNREFUSED/);
+  });
+});
+
+describe.each([["a name", "box.test"], ["an address", address]])("a supplied certificate for %s alone", (_what, host) => {
+  let root: string;
+  let caddy: { stop: () => void };
+  afterAll(() => {
+    caddy?.stop();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("serves the manager and apps, without a wildcard", async () => {
+    root = mkdtempSync(join(tmpdir(), "tc-port-files-"));
+    const own = testAuthority(join(root, "ca")).issue(host!);
+    const [cert, key] = [join(root, "server.crt"), join(root, "server.key")];
+    writeFileSync(cert, own.cert);
+    writeFileSync(key, own.key);
+    const config = loadConfig({
+      env: {
+        TC_DATA_DIR: join(root, "data"),
+        TC_NETWORK_HOST: host!,
+        TC_APP_ADDRESSES: "port",
+        TC_TLS: "files",
+        TC_TLS_CERT: cert,
+        TC_TLS_KEY: key,
+        TC_CADDY_ADMIN: `http://127.0.0.1:${await freePort()}`,
+        TC_CADDY_PORT: String(await freePort()),
+        TC_HTTPS_PORT: String(await freePort()),
+      },
+      configFile: "/nonexistent.toml",
+    });
+    caddy = await startTestCaddy(config, root);
+    const admin = new CaddyAdmin(config);
+    const port = await freePort();
+    await admin.upsertAppRoutes({ name: "shop", previewPort: 1, livePort: 1, publicPreviewPort: port, publicLivePort: await freePort() });
+    const { fingerprint } = checkCertificateFiles(certificateFiles(config)!);
+    for (const httpsPort of [config.httpsPort, port]) {
+      expect((await servedCertificate({ ...config, httpsPort })).fingerprint256).toBe(fingerprint);
+    }
   });
 });

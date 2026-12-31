@@ -117,7 +117,7 @@ async function detailOr404(
   );
 }
 
-appRoutes.get("/", (c) => c.html(<AppsPage apps={c.var.deps.apps.list()} templates={c.var.deps.templates.list()} csrf={c.var.csrfToken} warning={c.var.deps.certificate?.warning()} />));
+appRoutes.get("/", (c) => c.html(<AppsPage apps={c.var.deps.apps.list()} templates={c.var.deps.templates.list()} csrf={c.var.csrfToken} warning={[c.var.deps.certificate?.warning(), c.var.deps.host?.warning()].filter(Boolean).join(" ")} />));
 
 appRoutes.post("/apps", async (c) => {
   const body = await c.req.parseBody();

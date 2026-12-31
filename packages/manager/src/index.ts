@@ -25,6 +25,7 @@ import { OAuthProvider } from "./oauth/provider.js";
 import { CaddyAdmin } from "./routing/caddy.js";
 import { createRuntime } from "./runtime/index.js";
 import { watchCertificate } from "./tls/watch.js";
+import { watchHost } from "./host-watch.js";
 import { TemplateRegistry } from "./templates/registry.js";
 
 export async function main(): Promise<void> {
@@ -68,6 +69,7 @@ export async function main(): Promise<void> {
     browser,
     browserSessions: new SessionStore(),
     certificate: watchCertificate(config, caddy),
+    host: watchHost(config),
   };
   // Before serving: end what the last process left unfinished, so new jobs cannot overtake it.
   const finishRecovery = beginRecovery({ jobs, releases, locks });
@@ -87,6 +89,7 @@ export async function main(): Promise<void> {
     });
   void exports.recover(locks);
   deps.certificate?.start();
+  deps.host?.start();
 
   const shutdown = (signal: string) => {
     console.info(`[manager] ${signal} received, shutting down`);

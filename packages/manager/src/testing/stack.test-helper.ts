@@ -118,8 +118,11 @@ export function makeDeps(env: Record<string, string> = {}, templates = new Templ
   };
 }
 
-/** Start a throwaway host Caddy for `config` (no autosave). Resolves once its admin API answers. */
-export async function startTestCaddy(config: Config, dir: string): Promise<{ stop: () => void }> {
+/**
+ * Start a throwaway host Caddy for `config` (no autosave). Resolves once its admin API answers.
+ * Await `exited` after `stop` before using one of its ports again.
+ */
+export async function startTestCaddy(config: Config, dir: string): Promise<{ stop: () => void; exited: Promise<void> }> {
   const file = join(dir, "Caddyfile");
   writeFileSync(file, renderHostCaddyfile(config, { persist: false }));
   let log = "";
@@ -127,12 +130,13 @@ export async function startTestCaddy(config: Config, dir: string): Promise<{ sto
     stdio: ["ignore", "ignore", "pipe"],
   });
   proc.stderr?.on("data", (d: Buffer) => (log += d.toString()));
+  const exited = new Promise<void>((r) => proc.once("exit", () => r()));
   const caddy = new CaddyAdmin(config);
   await waitFor("caddy admin API", async () => Array.isArray(await caddy.routeIds()), 10_000).catch((err: Error) => {
     proc.kill();
     throw new Error(`${err.message}\n--- caddy stderr ---\n${log.slice(-2000)}`);
   });
-  return { stop: () => proc.kill("SIGTERM") };
+  return { stop: () => proc.kill("SIGTERM"), exited };
 }
 
 /** Serve the manager app on `deps.config.listen` (set TC_LISTEN to a free port). */
