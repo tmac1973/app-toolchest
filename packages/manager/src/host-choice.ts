@@ -1,7 +1,7 @@
 import type { HostCandidate } from "./host-detect.js";
 
 export interface HostChoice {
-  chosen: HostCandidate | { kind: "current"; host: string; caveat: string };
+  chosen: HostCandidate;
   /** What to tell the owner. */
   text: string;
 }

@@ -256,13 +256,14 @@ export class AppService {
     }
     try {
       await this.publicPort.putBack(name);
+      await this.assignPublicPortsTo(name);
       if (!(await this.d.runtime.inspect(containerName(name)))) {
         throw new AppError(409, `The container for "${name}" is missing. Delete the app and create it again.`);
       }
       // It may still run, and report the failure that a push has fixed since.
       if (row.status === "error") await this.d.runtime.stop(containerName(name), 15);
       await this.startOnPublicPort(name);
-      await this.d.caddy.upsertAppRoutes(this.routed(row));
+      await this.d.caddy.upsertAppRoutes(this.routed(this.mustRow(name)));
       this.setStatus(name, "running", null);
       await this.resync(name);
     } catch (err) {
@@ -480,20 +481,27 @@ export class AppService {
     return this.d.db.select().from(apps).orderBy(apps.name).all().filter((r) => r.status !== "deleting").map((r) => this.routed(r));
   }
 
-  /** With `appAddresses = "port"`, give ports to the apps made before it. */
+  /** With `appAddresses = "port"`, give ports to the apps that lack them. */
   async assignPublicPorts(): Promise<void> {
-    if (this.d.config.appAddresses !== "port") return;
     for (const { name } of this.list()) {
-      const assign = this.allocation.run("ports", async () => {
-        const row = this.row(name);
-        if (!row || (row.publicPreviewPort && row.publicLivePort)) return;
-        const ports = await allocatePublicPorts(this.d.db, this.d.config.appPortRange);
-        this.d.db.update(apps).set(ports).where(eq(apps.name, name)).run();
-        this.takeOutOfRetirement(ports);
-      });
       // Without ports it can't be reached; the others still get theirs.
-      await assign.catch((err: unknown) => this.setStatus(name, "error", (err as Error).message));
+      await this.assignPublicPortsTo(name).catch((err: unknown) => this.setStatus(name, "error", (err as Error).message));
     }
+  }
+
+  /** An app made before port mode has no ports, and one made before `appPortRange` changed has the wrong ones. */
+  private async assignPublicPortsTo(name: string): Promise<void> {
+    const { appAddresses, appPortRange } = this.d.config;
+    if (appAddresses !== "port") return;
+    const inRange = (port: number | null) => port !== null && port >= appPortRange.start && port <= appPortRange.end;
+    await this.allocation.run("ports", async () => {
+      const row = this.row(name);
+      if (!row || (inRange(row.publicPreviewPort) && inRange(row.publicLivePort))) return;
+      const ports = await allocatePublicPorts(this.d.db, appPortRange);
+      this.retirePorts(name);
+      this.d.db.update(apps).set(ports).where(eq(apps.name, name)).run();
+      this.takeOutOfRetirement(ports);
+    });
   }
 
   private takeOutOfRetirement({ publicPreviewPort, publicLivePort }: { publicPreviewPort: number; publicLivePort: number }): void {

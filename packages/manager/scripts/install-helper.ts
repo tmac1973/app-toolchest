@@ -129,7 +129,13 @@ async function main(command?: string, argument?: string, mode?: string): Promise
           "--network auto needs a port per app: add --ports. With names for apps, DNS has to send a name and everything under it here, which you set up yourself; give that name to --network.",
         );
       }
-      const { chosen, text } = chooseHost(await findHosts(), current?.networkHost);
+      const found = await findHosts();
+      const host = current?.networkHost;
+      // One the owner gave by hand, which still works.
+      if (host && !found.some((c) => c.host === host) && !(await hostLeadsElsewhere(host))) {
+        found.unshift({ kind: "current", host, caveat: "The one you set up." });
+      }
+      const { chosen, text } = chooseHost(found, host);
       console.error(text);
       console.log(chosen.host);
       return;

@@ -155,7 +155,19 @@ describe.each([["a name", "box.test"], ["an address", address]])("a port per app
       expect(fresh).not.toContain(old.live);
     }, LONG);
 
-    it("goes back to names, keeping the apps, and returns to the same ports", async () => {
+    it("moves an app to new ports when the range changes, also one that is only started later", async () => {
+    await ported.apps.stop(SECOND, "test");
+    const { start } = ported.config.appPortRange;
+    const config = { ...ported.config, appPortRange: { start: start + 50, end: start + 99 } };
+    const moved = new AppService({ ...ported, config });
+    await moved.start(SECOND, "test");
+    const port = Number(new URL(moved.urls(SECOND).preview).port);
+    expect(port).toBeGreaterThanOrEqual(start + 50);
+    expect(await publicPort(SECOND)).toBe(port);
+    expect(await status(moved.urls(SECOND).preview)).toBe(200);
+  }, LONG);
+
+  it("goes back to names, keeping the apps, and returns to the same ports", async () => {
       const ports = portsOf(NAME);
       await switchTo(named);
       expect(await publicPort(NAME)).toBe(named.config.httpsPort);

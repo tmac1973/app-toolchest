@@ -217,8 +217,9 @@ export class CaddyAdmin {
   /**
    * An app's side on a port of its own, without our cookies either way. The
    * response filter is `deferred`: only then does it see the answer that
-   * upgrades to a WebSocket. `Clear-Site-Data` goes too, as it would sign
-   * people out of everything else on this host.
+   * upgrades to a WebSocket. Two more headers reach past the app's own port and
+   * go too: `Clear-Site-Data` would sign people out of everything else on this
+   * host, and `Strict-Transport-Security` would force HTTPS on all its ports.
    */
   private portServer(publicPort: number, port: number): object {
     const host = this.config.networkHost!;
@@ -235,7 +236,7 @@ export class CaddyAdmin {
               handler: "headers",
               response: {
                 deferred: true,
-                delete: ["Clear-Site-Data"],
+                delete: ["Clear-Site-Data", "Strict-Transport-Security"],
                 replace: { "Set-Cookie": [{ search_regexp: RESPONSE_COOKIE, replace: "" }] },
               },
             },

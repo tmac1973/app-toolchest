@@ -80,7 +80,10 @@ step "Reading config from $CONFIG_FILE"
 # What a unit override or environment.d sets for the manager, which this shell doesn't see.
 TC_UNIT_ENVIRONMENT="$(systemctl --user show "$NAME.service" -p Environment --value 2>/dev/null || true) $(systemctl --user show-environment 2>/dev/null || true)"
 export TC_UNIT_ENVIRONMENT
+# Whether the host was picked here rather than by the owner, who then still has to agree to a conversion.
+CHOSEN=0
 if [ "$NETWORK_HOST" = auto ]; then
+  CHOSEN=1
   # What was chosen and why goes to the terminal; only the name comes back.
   NETWORK_HOST="$(helper choose-host "$APP_ADDRESSES")" || fail "Nothing was changed."
   CURRENT_HOST="$(helper config 2>/dev/null | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0, "utf8") || "{}").networkHost ?? "")' || true)"
@@ -94,7 +97,7 @@ fi
 CONVERSION="$(helper conversion "$NETWORK_HOST" "$APP_ADDRESSES")" || fail "Nothing was changed."
 if [ -n "$CONVERSION" ]; then
   printf '%s\n\n' "$CONVERSION"
-  if [ -z "$NETWORK_HOST" ]; then
+  if [ -z "$NETWORK_HOST" ] || [ "$CHOSEN" = 1 ]; then
     [ -t 0 ] || fail "Nothing was changed. To go ahead, run this again with --network HOST."
     read -r -p "Go ahead? [y/N] " answer
     case "$answer" in [yY]|[yY][eE][sS]) ;; *) fail "Nothing was changed." ;; esac
@@ -104,6 +107,11 @@ CONFIG_JSON="$(helper check "$NETWORK_HOST" "$APP_ADDRESSES")" || fail "Nothing 
 cfg() { node -e 'process.stdout.write(String(JSON.parse(process.argv[1])[process.argv[2]] ?? ""))' "$CONFIG_JSON" "$1"; }
 DATA_DIR="$(cfg dataDir)"
 PUBLIC_URL="$(cfg publicUrl)"
+# Keeping sign-in cookies from apps relies on how Caddy rewrites headers, which is tested on current releases.
+if [ -n "$CADDY_BIN" ] && [ "$(cfg appAddresses)" = port ]; then
+  [ "$(printf '%s\n2.11\n' "$CADDY_VERSION_FOUND" | sort -V | head -n1)" = 2.11 ] ||
+    fail "A port for each app needs Caddy 2.11 or newer (--caddy has $CADDY_VERSION_FOUND). Leave --caddy out to use the pinned one."
+fi
 HOST="$(cfg networkHost)"
 CADDY_PORTS=("$(cfg caddyPort)")
 TLS="$(cfg tls)"

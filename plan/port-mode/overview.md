@@ -72,6 +72,7 @@ Both were tested with Caddy 2.11.9 (below). Port routing never ships without thi
 
 - A script in an app can't read or overwrite the `HttpOnly` sign-in cookies, but can plant one under the same name before someone signs in. A visitor could then be in another person's account without noticing.
 - After sign-in, a script can shadow a cookie that lacks the `__Host-` prefix with one on a narrower path. Phase 05 adds the prefix to haruspex's cookies.
+- A script can fill the host with large cookies until requests are refused.
 - Apps share cookies with each other, and each app's preview with its live site. `localStorage` is separate per port.
 
 **Port mode is for people who trust each other's apps.** The docs say so, and recommend subdomain mode wherever a wildcard record is possible.

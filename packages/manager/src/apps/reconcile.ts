@@ -116,15 +116,22 @@ export function keepRoutes(
   let busy = false;
   // Caddy may be down for a while: say so once.
   let said = "";
+  /** Apps whose port could not be had. Trying again every few seconds would not help. */
+  let refused = new Set<string>();
+  let hadServers = false;
   const check = async () => {
     const present = new Set(await caddy.serverIds());
+    // Caddy started again: everything is worth another try.
+    if (hadServers && present.size === 0) refused = new Set();
+    hadServers = present.size > 0;
     const all = service.routedApps();
     const known = new Set(all.flatMap((a) => Object.keys(caddy.appServers(a))));
-    // Not those in error: they may have a port that can't be had, which is no reason to try again and again.
     const missing = all
-      .filter((a) => ["running", "stopped"].includes(service.get(a.name)?.status ?? ""))
+      .filter((a) => !refused.has(a.name) && service.get(a.name)?.status !== "creating")
       .some((a) => Object.keys(caddy.appServers(a)).some((id) => !present.has(id)));
-    if (missing || [...present].some((id) => !known.has(id))) await syncRoutes(service, caddy, log);
+    if (missing || [...present].some((id) => !known.has(id))) {
+      refused = new Set((await syncRoutes(service, caddy, log)).map((f) => f.name));
+    }
   };
   const timer = setInterval(() => {
     if (busy) return;

@@ -44,7 +44,8 @@ export const systemProbe: HostProbe = {
   lookup: async (name) => (await lookup(name, { all: true }).catch(() => [])).map((a) => a.address),
 };
 
-export type HostKind = "dns" | "mdns" | "address";
+/** `current`: the host in use, which none of the ways below found. */
+export type HostKind = "dns" | "mdns" | "address" | "current";
 
 export interface HostCandidate {
   kind: HostKind;
@@ -57,6 +58,7 @@ const CAVEATS: Record<HostKind, string> = {
   dns: "Works for devices that use your router's DNS. A VPN or a browser's \"secure DNS\" goes around it.",
   mdns: "Works for devices with mDNS: most computers and phones, but not containers and some Android devices.",
   address: "Works everywhere, until the address changes: give this machine a DHCP reservation in your router.",
+  current: "",
 };
 
 /** The interface and address that the default route uses, which is the way to the local network. */

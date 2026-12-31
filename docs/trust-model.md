@@ -62,11 +62,12 @@ Use it only on a network where you trust the other devices, and don't expose it 
 
 With [`appAddresses = "port"`](./network#a-port-for-each-app), the manager and every app are on one host name or address. Browsers send cookies to every port of a host, so apps are kept apart less than with names of their own.
 
-On the app ports, Caddy removes the sign-in cookies of App Toolchest (`__Host-tc_*`, `tc_session`, `tc_csrf`) and of haruspex-server (`__Host-haruspex_*`, `haruspex_*`) from requests, and drops any answer's attempt to set them or to clear the site's data. The manager also refuses changes that don't come from its own pages. So an app's server never sees who is signed in.
+On the app ports, Caddy removes the sign-in cookies of App Toolchest (`__Host-tc_*`, `tc_session`, `tc_csrf`) and of haruspex-server (`__Host-haruspex_*`, `haruspex_*`) from requests, and drops any answer's attempt to set them, to clear the site's data, or to force HTTPS on the whole host. The manager also refuses changes that don't come from its own pages. So an app's server never sees who is signed in.
 
 What that can't stop:
 
 - A script in an app's page can't read or overwrite those cookies once set, but it can plant one under the same name **before** someone signs in. That person could then be working in somebody else's account without noticing.
+- A script can fill the host with large cookies of its own, until App Toolchest and haruspex-server refuse that browser's requests. Clearing the host's cookies ends it.
 - Other programs you run on the same host name don't get this protection. Their cookies reach apps.
 - Apps share their own cookies with each other, and each preview with its live site. One app can read or replace another's, unless a cookie is `HttpOnly`, which only keeps scripts from reading it: another app's server still receives it. What an app keeps in `localStorage` or IndexedDB is its own.
 

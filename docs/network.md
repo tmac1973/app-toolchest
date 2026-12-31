@@ -46,7 +46,7 @@ The manager is at `https://<host>:8443`. Each app gets two ports from `9000-9999
 sudo ufw allow 8443/tcp && sudo ufw allow 8080/tcp && sudo ufw allow 9000:9999/tcp
 ```
 
-Then carry on with [the certificate](#choose-where-the-certificate-comes-from) and [your first app](#open-your-first-app-on-another-device). Your own certificate has to be valid for the host alone, with an IP address listed as an IP address. A [reverse proxy](#behind-your-own-proxy) doesn't work with ports.
+Then carry on with [the certificate](#choose-where-the-certificate-comes-from) and [your first app](#open-your-first-app-on-another-device). Your own certificate has to be valid for the host alone, with an IP address listed as an IP address. A [reverse proxy](#behind-your-own-proxy) doesn't work with ports, and a Caddy you pass with `--caddy` has to be 2.11 or newer.
 
 ::: warning Apps are not kept apart from each other
 Browsers don't separate cookies by port. App Toolchest keeps its own sign-in cookies, and those of haruspex-server, away from apps, but apps share their other cookies with each other, and a preview with its live site. Only let people who trust each other build apps here. [The trust model](./trust-model#a-port-for-each-app) has the details.

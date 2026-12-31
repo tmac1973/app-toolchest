@@ -72,6 +72,7 @@ describe.each([["a name", "box.test"], ["an address", address]])("a port per app
       received.push(req.headers.cookie ?? "");
       res.setHeader("set-cookie", setCookies(req));
       res.setHeader("clear-site-data", '"cookies"');
+      res.setHeader("strict-transport-security", "max-age=63072000; includeSubDomains");
       res.end("app");
     });
     const sockets = new WebSocketServer({ noServer: true });
@@ -130,10 +131,11 @@ describe.each([["a name", "box.test"], ["an address", address]])("a port per app
   const attempts = [...OURS.map((n) => `${n}=evil; Path=/; Secure`), "=haruspex_guest=evil", "  tc_csrf=evil", "HARMLESS=1; Path=/"];
   const query = `/?${attempts.map((c) => `set=${encodeURIComponent(c)}`).join("&")}`;
 
-  it("keeps an app from setting our cookies or clearing the site's data", async () => {
+  it("keeps an app from setting our cookies, clearing the site's data or forcing HTTPS on the host", async () => {
     const answer = await get(app.publicLivePort!, query);
     expect((answer.headers["set-cookie"] as string[]).filter(Boolean)).toEqual(["HARMLESS=1; Path=/"]);
     expect(answer.headers["clear-site-data"]).toBeUndefined();
+    expect(answer.headers["strict-transport-security"]).toBeUndefined();
   });
 
   it("filters a WebSocket both ways, and lets it through", async () => {
