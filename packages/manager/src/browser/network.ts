@@ -1,4 +1,5 @@
 import { createHash, X509Certificate } from "node:crypto";
+import { isIP } from "node:net";
 import type { Config } from "../config.js";
 import { readAuthority } from "../tls/authority.js";
 import { servedCertificate } from "../tls/served.js";
@@ -14,7 +15,8 @@ export async function chromiumArgs(config: Config): Promise<string[]> {
   const host = config.networkHost;
   if (!host || config.tls === "proxy") return [];
   return [
-    `--host-resolver-rules=MAP ${host} 127.0.0.1, MAP *.${host} 127.0.0.1`,
+    // An address is used as it is, so that Caddy picks the certificate for it.
+    ...(isIP(host) ? [] : [`--host-resolver-rules=MAP ${host} 127.0.0.1, MAP *.${host} 127.0.0.1`]),
     `--ignore-certificate-errors-spki-list=${await acceptedKey(config)}`,
   ];
 }

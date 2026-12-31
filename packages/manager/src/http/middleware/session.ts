@@ -2,12 +2,9 @@ import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { addressesOf } from "../../addresses.js";
-import { lookupSession, SESSION_COOKIE, SESSION_TTL_MS, type CreatedSession } from "../../auth/session.js";
+import { ANON_CSRF_COOKIE, lookupSession, SESSION_COOKIE, SESSION_TTL_MS, type CreatedSession } from "../../auth/session.js";
 import { randomToken, safeEqual } from "../../crypto.js";
 import type { AppEnv } from "../context.js";
-
-/** Pre-login CSRF token (double-submit cookie) for the setup and login forms. */
-const ANON_CSRF_COOKIE = "tc_csrf";
 
 /** Paths that use bearer/basic auth instead of cookies, so CSRF does not apply. */
 const CSRF_EXEMPT_PREFIXES = ["/git/", "/mcp"];
@@ -51,6 +48,19 @@ export const sessionMiddleware = createMiddleware<AppEnv>(async (c, next) => {
 });
 
 /**
+ * Whether no page but our own sent this. With a port per app, apps are the same
+ * site as we are, so `SameSite` doesn't keep their requests apart, and an app can
+ * plant the token cookie of a visitor who is not signed in. `Origin` alone won't
+ * do: under our referrer policy our own forms send `null`.
+ */
+function fromOurOwnPages(c: Context<AppEnv>): boolean {
+  const site = c.req.header("sec-fetch-site");
+  if (site) return site === "same-origin" || site === "none";
+  const origin = c.req.header("origin");
+  return !origin || origin === "null" || origin === addressesOf(c.var.deps.config).origin;
+}
+
+/**
  * Expose the CSRF token as `c.var.csrfToken` and check it on unsafe methods.
  * Logged in: the per-session token. Logged out: a random cookie value.
  * Forms send it as `_csrf`; scripts may send the `X-CSRF-Token` header.
@@ -77,6 +87,9 @@ export const csrfMiddleware = createMiddleware<AppEnv>(async (c, next) => {
   c.set("csrfToken", token);
 
   if (UNSAFE_METHODS.has(c.req.method)) {
+    if (c.var.deps.config.appAddresses === "port" && !fromOurOwnPages(c)) {
+      return c.text("This request did not come from a page of App Toolchest.", 403);
+    }
     let sent = c.req.header("x-csrf-token");
     if (!sent) {
       const contentType = c.req.header("content-type") ?? "";

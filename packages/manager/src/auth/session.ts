@@ -4,6 +4,8 @@ import type { Db } from "../db/index.js";
 import { sessions } from "../db/schema.js";
 
 export const SESSION_COOKIE = "tc_session";
+/** Pre-login CSRF token (double-submit cookie) for the setup and login forms. */
+export const ANON_CSRF_COOKIE = "tc_csrf";
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** Extend a session at most this often, so every request does not write. */
 const SLIDE_EVERY_MS = 60 * 60 * 1000;

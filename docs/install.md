@@ -80,7 +80,7 @@ The first install downloads Caddy and a headless Chromium (for preview screensho
 
 ## Install
 
-This is the install for one computer. For a machine that other devices use, choose a name and set up DNS first: see [Running it for your network](./network).
+This is the install for one computer. For a machine that other devices use, see [Running it for your network](./network).
 
 ```bash
 git clone https://github.com/tmac1973/app-toolchest.git ~/app-toolchest
@@ -97,6 +97,8 @@ The script checks the prerequisites (and stops with a list of fixes if anything 
 
 It also runs `loginctl enable-linger $USER`, so the units keep running after you log out and start again at boot. If your system doesn't let you do that, the script prints the `sudo` command to run once. Pass `--no-linger` to skip it.
 
+On a first install from a terminal, the script asks who App Toolchest is for, and for a network how apps are told apart and at which address. Press Enter at the first question for this computer only. `--localhost` installs that without asking, and `--interactive` asks again later, with your current settings as the defaults.
+
 When it finishes, open <http://localhost:8080/setup> and create the admin account. That's the only account; there is no sign-up.
 
 The install directory is the checkout you ran the script from, so don't delete it. To update, back up the data directory, pull, and run `scripts/install.sh` again. [Upgrading](./upgrading) has the steps, and says how to go back.
@@ -109,7 +111,13 @@ Defaults work for a single machine. To use App Toolchest from other devices as w
 scripts/install.sh --network toolchest.home.arpa
 ```
 
-[Running it for your network](./network) explains what the name needs and how devices come to trust the server. If you have a certificate or a reverse proxy already, it shows how to use those instead.
+If you can't add the wildcard DNS entry that this needs, serve each app on a port instead. No DNS setup is needed:
+
+```bash
+scripts/install.sh --ports --network auto
+```
+
+[Running it for your network](./network) compares the two and explains how devices come to trust the server. If you have a certificate or a reverse proxy already, it shows how to use those instead.
 
 To change ports or the data directory, write `~/.config/app-toolchest/config.toml` and run the installer again. [Configuration](./configuration) lists every setting.
 

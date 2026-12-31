@@ -49,6 +49,39 @@ describe("headers and cookies", () => {
   });
 });
 
+describe("requests from apps that share the host", () => {
+  const form = async (env: Record<string, string>, headers: Record<string, string>) => {
+    const app = createApp(deps(env));
+    const [cookie] = (await app.request("/setup")).headers.getSetCookie();
+    const token = cookie!.split(";")[0]!.split("=")[1]!;
+    const res = await app.request("/login", {
+      method: "POST",
+      headers: { cookie: cookie!.split(";")[0]!, "content-type": "application/x-www-form-urlencoded", ...headers },
+      body: new URLSearchParams({ _csrf: token, username: "nobody", password: "wrong" }),
+    });
+    return res.status;
+  };
+  const byPort = { TC_NETWORK_HOST: "box.lan", TC_APP_ADDRESSES: "port" };
+  const appPage = "https://box.lan:9000";
+
+  it.each([
+    [{ "sec-fetch-site": "same-site", origin: appPage }],
+    [{ "sec-fetch-site": "same-site", origin: "null" }],
+    [{ "sec-fetch-site": "cross-site", origin: "null" }],
+    [{ origin: appPage }],
+  ])("are refused with a port per app, even with the right token: %j", async (headers) => {
+    expect(await form(byPort, headers)).toBe(403);
+  });
+
+  it.each([
+    [{ "sec-fetch-site": "same-origin", origin: "null" }],
+    [{ origin: "https://box.lan:8443" }],
+    [{}],
+  ])("do not include our own forms: %j", async (headers) => {
+    expect(await form(byPort, headers)).not.toBe(403);
+  });
+});
+
 describe("the certificate page", () => {
   it("is not there without network mode, or before Caddy made the authority", async () => {
     const files = deps({ TC_NETWORK_HOST: "box.lan", TC_TLS: "files", TC_TLS_CERT: "/c", TC_TLS_KEY: "/k" });

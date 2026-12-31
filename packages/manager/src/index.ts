@@ -3,7 +3,7 @@ import { addressesOf } from "./addresses.js";
 import { BackupService } from "./apps/backups.js";
 import { ExportService } from "./apps/export.js";
 import { AppLocks } from "./apps/locks.js";
-import { moveToPublicPort, reconcile } from "./apps/reconcile.js";
+import { keepRoutes, moveToPublicPort, reconcile } from "./apps/reconcile.js";
 import { ReleaseService } from "./apps/releases.js";
 import { AppService } from "./apps/service.js";
 import { UpgradeService } from "./apps/upgrade.js";
@@ -25,6 +25,7 @@ import { OAuthProvider } from "./oauth/provider.js";
 import { CaddyAdmin } from "./routing/caddy.js";
 import { createRuntime } from "./runtime/index.js";
 import { watchCertificate } from "./tls/watch.js";
+import { watchHost } from "./host-watch.js";
 import { TemplateRegistry } from "./templates/registry.js";
 
 export async function main(): Promise<void> {
@@ -68,6 +69,7 @@ export async function main(): Promise<void> {
     browser,
     browserSessions: new SessionStore(),
     certificate: watchCertificate(config, caddy),
+    host: watchHost(config),
   };
   // Before serving: end what the last process left unfinished, so new jobs cannot overtake it.
   const finishRecovery = beginRecovery({ jobs, releases, locks });
@@ -81,9 +83,13 @@ export async function main(): Promise<void> {
       if (r.started.length) console.info(`[manager] restarted apps: ${r.started.join(", ")}`);
     })
     .finally(finishRecovery)
-    .then(() => moveToPublicPort(apps, locks));
+    .then(() => {
+      if (config.appAddresses === "port") keepRoutes(apps, caddy);
+      return moveToPublicPort(apps, locks);
+    });
   void exports.recover(locks);
   deps.certificate?.start();
+  deps.host?.start();
 
   const shutdown = (signal: string) => {
     console.info(`[manager] ${signal} received, shutting down`);

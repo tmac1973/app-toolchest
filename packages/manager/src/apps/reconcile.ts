@@ -2,7 +2,7 @@ import type { AppLocks } from "./locks.js";
 import { containerName } from "./paths.js";
 import type { AppService } from "./service.js";
 import type { UpgradeService } from "./upgrade.js";
-import type { CaddyAdmin } from "../routing/caddy.js";
+import type { CaddyAdmin, RouteFailure } from "../routing/caddy.js";
 import type { ContainerRuntime } from "../runtime/types.js";
 
 export interface ReconcileReport {
@@ -25,6 +25,13 @@ export async function reconcile(
   log: (line: string) => void = (l) => console.info(`[reconcile] ${l}`),
 ): Promise<ReconcileReport> {
   const report: ReconcileReport = { started: [], failed: [], routesSynced: false };
+
+  // Before anything is started: an app's container is told which port browsers use.
+  try {
+    await service.assignPublicPorts();
+  } catch (err) {
+    log(`could not give every app its ports: ${(err as Error).message}`);
+  }
 
   for (const { name } of service.list()) {
     try {
@@ -76,13 +83,69 @@ export async function reconcile(
   }
 
   try {
-    const apps = service.list().filter((a) => a.status !== "deleting");
-    await caddy.syncAll(apps.map((a) => ({ name: a.name, previewPort: a.ports.preview, livePort: a.ports.live })));
+    report.failed.push(...(await syncRoutes(service, caddy, log)));
     report.routesSynced = true;
   } catch (err) {
     log(`could not sync Caddy routes: ${(err as Error).message}`);
   }
   return report;
+}
+
+/** Make Caddy's routes match the apps, and mark those whose port another program holds. */
+export async function syncRoutes(service: AppService, caddy: CaddyAdmin, log: (line: string) => void): Promise<RouteFailure[]> {
+  const failures = await caddy.syncAll(service.routedApps());
+  for (const { name, error } of failures) {
+    log(`${name}: could not be served: ${error}`);
+    const status = service.get(name)?.status;
+    if (status === "running" || status === "stopped") service.setStatus(name, "error", error);
+  }
+  return failures;
+}
+
+/**
+ * With a port per app, Caddy starts without the app servers (see the Caddyfile),
+ * so look every few seconds whether they are all there, and no others. Returns a
+ * function that stops it.
+ */
+export function keepRoutes(
+  service: AppService,
+  caddy: CaddyAdmin,
+  intervalMs = 5_000,
+  log: (line: string) => void = (l) => console.info(`[routes] ${l}`),
+): () => void {
+  let busy = false;
+  // Caddy may be down for a while: say so once.
+  let said = "";
+  /** Apps whose port could not be had. Trying again every few seconds would not help. */
+  let refused = new Set<string>();
+  let hadServers = false;
+  const check = async () => {
+    const present = new Set(await caddy.serverIds());
+    // Caddy started again: everything is worth another try.
+    if (hadServers && present.size === 0) refused = new Set();
+    hadServers = present.size > 0;
+    const all = service.routedApps();
+    const known = new Set(all.flatMap((a) => Object.keys(caddy.appServers(a))));
+    const missing = all
+      .filter((a) => !refused.has(a.name) && service.get(a.name)?.status !== "creating")
+      .some((a) => Object.keys(caddy.appServers(a)).some((id) => !present.has(id)));
+    if (missing || [...present].some((id) => !known.has(id))) {
+      refused = new Set((await syncRoutes(service, caddy, log)).map((f) => f.name));
+    }
+  };
+  const timer = setInterval(() => {
+    if (busy) return;
+    busy = true;
+    void check()
+      .then(() => (said = ""))
+      .catch((err: unknown) => {
+        const { message } = err as Error;
+        if (message !== said) log((said = message));
+      })
+      .finally(() => (busy = false));
+  }, intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
 }
 
 /**

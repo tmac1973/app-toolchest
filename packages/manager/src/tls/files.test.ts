@@ -25,7 +25,7 @@ beforeAll(() => {
   ca = testAuthority(join(dir, "ca"));
   good = ca.issue("box.lan", "*.box.lan");
   renewed = ca.issue("box.lan", "*.box.lan");
-  files = { certFile: join(dir, "server.crt"), keyFile: join(dir, "server.key"), host: "box.lan" };
+  files = { certFile: join(dir, "server.crt"), keyFile: join(dir, "server.key"), host: "box.lan", wildcard: true };
 });
 beforeEach(() => put(good));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -54,6 +54,16 @@ describe("checkCertificateFiles", () => {
     expect(check).toThrow(/server\.key is not a private key in PEM format/);
     execFileSync("openssl", ["ec", "-aes256", "-passout", "pass:x", "-out", files.keyFile], { input: good.key, stdio: ["pipe", "ignore", "ignore"] });
     expect(check).toThrow(/protected with a password/);
+  });
+
+  it("wants only the host or its address with a port per app", () => {
+    const only = (host: string) => () => checkCertificateFiles({ ...files, host, wildcard: false });
+    put(ca.issue("box.lan"));
+    expect(only("box.lan")).not.toThrow();
+    put(ca.issue("192.168.1.20"));
+    expect(only("192.168.1.20")).not.toThrow();
+    expect(only("192.168.1.21")).toThrow(/does not cover 192\.168\.1\.21\. /);
+    expect(only("box.lan")).toThrow(/does not cover box\.lan\. /);
   });
 
   it("wants the host and the wildcard", () => {

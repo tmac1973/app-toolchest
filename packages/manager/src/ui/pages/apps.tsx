@@ -29,7 +29,7 @@ export function AppsPage({
 }) {
   return (
     <Layout title="Apps" logoutCsrf={csrf}>
-      <ErrorNote message={warning ?? undefined} />
+      <ErrorNote message={warning || undefined} />
       <section class="card">
         <h1>Apps</h1>
         {apps.length === 0 ? (

@@ -1,12 +1,15 @@
 import { createHash, createPrivateKey, X509Certificate, type KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { isIP } from "node:net";
 import type { Config } from "../config.js";
 
 export interface CertificateFiles {
   certFile: string;
   keyFile: string;
-  /** The network host. The certificate has to cover it and every name under it. */
+  /** The network host. The certificate has to cover it, and with `wildcard` every name under it. */
   host: string;
+  /** Whether apps have names under the host. They don't with a port for each. */
+  wildcard: boolean;
 }
 
 export interface CheckedCertificate {
@@ -18,9 +21,13 @@ export interface CheckedCertificate {
 }
 
 /** The files an owner supplied, or null when Caddy or a proxy takes care of certificates. */
-export function certificateFiles(config: Pick<Config, "tls" | "tlsCert" | "tlsKey" | "networkHost">): CertificateFiles | null {
+export function certificateFiles(
+  config: Pick<Config, "tls" | "tlsCert" | "tlsKey" | "networkHost" | "appAddresses">,
+): CertificateFiles | null {
   const { tls, tlsCert, tlsKey, networkHost } = config;
-  return tls === "files" && tlsCert && tlsKey && networkHost ? { certFile: tlsCert, keyFile: tlsKey, host: networkHost } : null;
+  return tls === "files" && tlsCert && tlsKey && networkHost
+    ? { certFile: tlsCert, keyFile: tlsKey, host: networkHost, wildcard: config.appAddresses === "subdomain" }
+    : null;
 }
 
 function read(file: string, what: string): string {
@@ -36,7 +43,7 @@ function read(file: string, what: string): string {
 const day = (d: Date) => d.toISOString().slice(0, 10);
 
 /** Whether browsers would accept these files for the host and its apps today. Throws an error that says what is wrong. */
-export function checkCertificateFiles({ certFile, keyFile, host }: CertificateFiles, now = new Date()): CheckedCertificate {
+export function checkCertificateFiles({ certFile, keyFile, host, wildcard }: CertificateFiles, now = new Date()): CheckedCertificate {
   const certText = read(certFile, "certificate");
   const keyText = read(keyFile, "key");
 
@@ -60,8 +67,9 @@ export function checkCertificateFiles({ certFile, keyFile, host }: CertificateFi
   if (now < cert.validFromDate) throw new Error(`The certificate ${certFile} is not valid before ${day(cert.validFromDate)}.`);
   if (now > cert.validToDate) throw new Error(`The certificate ${certFile} expired on ${day(cert.validToDate)}.`);
   // Any name does for the wildcard, as long as nobody would put it into a certificate by itself.
-  const names = { [host]: host, [`*.${host}`]: `certificate-check.${host}` };
-  const missing = Object.entries(names).filter(([, name]) => !cert.checkHost(name, { subject: "never" }));
+  const names = { [host]: host, ...(wildcard ? { [`*.${host}`]: `certificate-check.${host}` } : {}) };
+  const covers = (name: string) => (isIP(name) ? cert.checkIP(name) : cert.checkHost(name, { subject: "never" }));
+  const missing = Object.entries(names).filter(([, name]) => !covers(name));
   if (missing.length > 0) {
     throw new Error(`The certificate ${certFile} does not cover ${missing.map(([shown]) => shown).join(" and ")}. It is for: ${cert.subjectAltName ?? "no names"}.`);
   }

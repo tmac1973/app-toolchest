@@ -44,7 +44,7 @@ Each app runs in its own rootless Podman container:
 And what it doesn't protect:
 
 - **The kernel is shared.** A kernel or Podman vulnerability could let code out, and it would then have your user's access to your files. For code you consider hostile, use a virtual machine or a separate computer.
-- **The network is open.** Apps can reach the internet and other devices on your local network. With Podman's default networking they can't reach services that listen only on the host's loopback address, which includes the manager and Caddy's admin API. In network mode Caddy listens on all interfaces, so apps can reach it like any other device can.
+- **The network is open.** Apps can reach the internet and other devices on your local network. With Podman's default networking they can't reach services that listen only on the host's loopback address, which includes the manager and Caddy's admin API. In network mode Caddy listens on all interfaces, so apps can reach it, and with a port for each app one another's ports, like any other device can.
 - **Disk space isn't limited.** An app can fill the disk its data directory is on.
 - **Preview and live share one container.** They have separate data, so a bad migration or a test account on preview doesn't reach live. That guards against mistakes, not against code that is out to do harm: a script you've only pushed can still open the live data's files. In apps on a `web-pocketbase` version before 2.0.0, preview and live also share the database.
 
@@ -57,6 +57,21 @@ Out of the box, only the machine itself can connect. [Network mode](./network) o
 - A coding agent can connect from any device that reaches the server, once you approve it on the consent page.
 
 Use it only on a network where you trust the other devices, and don't expose it to the internet.
+
+### A port for each app
+
+With [`appAddresses = "port"`](./network#a-port-for-each-app), the manager and every app are on one host name or address. Browsers send cookies to every port of a host, so apps are kept apart less than with names of their own.
+
+On the app ports, Caddy removes the sign-in cookies of App Toolchest (`__Host-tc_*`, `tc_session`, `tc_csrf`) and of haruspex-server (`__Host-haruspex_*`, `haruspex_*`) from requests, and drops any answer's attempt to set them, to clear the site's data, or to force HTTPS on the whole host. The manager also refuses changes that don't come from its own pages. So an app's server never sees who is signed in.
+
+What that can't stop:
+
+- A script in an app's page can't read or overwrite those cookies once set, but it can plant one under the same name **before** someone signs in. That person could then be working in somebody else's account without noticing.
+- A script can fill the host with large cookies of its own, until App Toolchest and haruspex-server refuse that browser's requests. Clearing the host's cookies ends it.
+- Other programs you run on the same host name don't get this protection. Their cookies reach apps.
+- Apps share their own cookies with each other, and each preview with its live site. One app can read or replace another's, unless a cookie is `HttpOnly`, which only keeps scripts from reading it: another app's server still receives it. What an app keeps in `localStorage` or IndexedDB is its own.
+
+Use it only where the people who build apps trust each other. Otherwise give apps names of their own.
 
 ### The certificate authority
 

@@ -122,3 +122,9 @@ jobs:
           echo "127.0.0.1 toolchest.test check.toolchest.test" | sudo tee -a /etc/hosts
           echo "dataDir = \"$RUNNER_TEMP/tc-net/data\"" > "$RUNNER_TEMP/tc-net.toml"
           scripts/install-smoke.sh --name tc-net --config "$RUNNER_TEMP/tc-net.toml" --network toolchest.test
+      # By address, with a port per app: nothing in DNS or /etc/hosts.
+      - name: Install, check and uninstall with a port per app
+        run: |
+          echo "dataDir = \"$RUNNER_TEMP/tc-port/data\"" > "$RUNNER_TEMP/tc-port.toml"
+          address="$(ip -4 route show default | grep -oE 'src [0-9.]+' | head -n1 | cut -d' ' -f2)"
+          scripts/install-smoke.sh --name tc-port --config "$RUNNER_TEMP/tc-port.toml" --network "$address" --ports

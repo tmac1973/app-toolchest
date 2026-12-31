@@ -26,6 +26,8 @@ describe("loadConfig", () => {
       httpsPort: 8443,
       tls: "internal",
       portRange: { start: 41000, end: 41999 },
+      appAddresses: "subdomain",
+      appPortRange: { start: 9000, end: 9999 },
       podmanSocket: "/run/user/1000/podman/podman.sock",
       allowExec: true,
     });
@@ -134,6 +136,48 @@ describe("networkHost", () => {
       /publicUrl can't be set together with networkHost.*TC_PUBLIC_URL/,
     );
     expect(() => load({ TC_NETWORK_HOST: "box.lan", TC_CADDY_PORT: "8443" })).toThrow(/both 8443/);
+  });
+});
+
+describe("appAddresses", () => {
+  const load = (env: Record<string, string>) =>
+    loadConfig({ env: { TC_APP_ADDRESSES: "port", TC_NETWORK_HOST: "box.lan", ...env }, home, configFile: missingFile });
+
+  it("is by name unless told otherwise, with ports 9000-9999 for when it is not", () => {
+    expect(loadConfig({ env: {}, home, configFile: missingFile })).toMatchObject({
+      appAddresses: "subdomain",
+      appPortRange: { start: 9000, end: 9999 },
+    });
+  });
+
+  it.each(["box.lan", "192.168.1.20", "box.local", "box", "box.home.arpa"])("by port takes the host %s", (host) => {
+    expect(load({ TC_NETWORK_HOST: host }).publicUrl).toBe(`https://${host}:8443`);
+  });
+
+  it.each([
+    ["127.0.0.1", /can reach/],
+    ["0.0.0.0", /can reach/],
+    ["fd00::1", /IPv6/],
+    ["192.168.1.999", /not a DNS name or an IPv4/],
+    ["box.localhost", /leave networkHost out/],
+    ["localhost", /leave networkHost out/],
+    ["box.lan:8443", /not a DNS name/],
+  ])("by port refuses the host %s", (host, message) => {
+    expect(() => load({ TC_NETWORK_HOST: host })).toThrow(message);
+  });
+
+  it.each([
+    [{ TC_NETWORK_HOST: "" }, /appAddresses = "port" needs networkHost/],
+    [{ TC_TLS: "proxy", TC_TRUSTED_PROXIES: "10.0.0.2" }, /behind a proxy/],
+    [{ TC_APP_PORT_RANGE: "900-999" }, /appPortRange: /],
+    [{ TC_APP_PORT_RANGE: "40000-41000" }, /overlaps portRange/],
+    [{ TC_APP_PORT_RANGE: "8400-8500" }, /httpsPort's port 8443/],
+    [{ TC_APP_PORT_RANGE: "8000-8100" }, /caddyPort's port 8080/],
+    [{ TC_APP_PORT_RANGE: "7700-7800" }, /listen's port 7700/],
+    [{ TC_APP_PORT_RANGE: "2000-2100" }, /caddyAdmin's port 2019/],
+    [{ TC_APP_ADDRESSES: "path" }, /appAddresses: /],
+  ])("refuses %j", (env, message) => {
+    expect(() => load(env)).toThrow(message);
   });
 });
 

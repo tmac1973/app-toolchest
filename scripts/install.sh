@@ -3,14 +3,27 @@
 # the manager and its host Caddy. Run it as the user who will own the apps,
 # not as root. Re-running it updates an existing install in place.
 #
-#   scripts/install.sh [--network HOST] [--name NAME] [--config FILE]
+#   scripts/install.sh [--interactive | --localhost | --network HOST]
+#                      [--ports | --subdomains] [--name NAME] [--config FILE]
 #                      [--caddy PATH] [--no-linger]
 #
+# A first install from a terminal, without any of the network options, asks who
+# App Toolchest is for and at which address.
+#
+#   --interactive   Ask those questions, also on an install there is already.
+#   --localhost     Serve this computer only, and ask nothing. Takes network
+#                   mode out of the config file.
 #   --network HOST  Serve other devices on the network too, over HTTPS, as
 #                   HOST (e.g. toolchest.home.arpa). HOST and every name
 #                   under it must resolve to this machine. Written to the
 #                   config file as networkHost, so it is needed only once.
 #                   Also agrees to converting a config file with lanHost.
+#                   With --ports, HOST may also be an IP address or a .local
+#                   name, and `auto` picks one that works without any DNS setup.
+#   --ports         Serve each app on two ports of HOST instead of under names
+#                   of its own, so no wildcard DNS entry is needed. Written to
+#                   the config file as appAddresses, so it is needed only once.
+#   --subdomains    Go back to names for apps.
 #   --name NAME     Unit name prefix (default app-toolchest). Lets a second,
 #                   test install run beside the main one.
 #   --config FILE   Config file (default ~/.config/app-toolchest/config.toml).
@@ -26,9 +39,16 @@ CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/app-toolchest/config.toml"
 LINGER=1
 CADDY_BIN=
 NETWORK_HOST=
+APP_ADDRESSES=
+INTERACTIVE=0
+LOCALHOST=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --network) NETWORK_HOST="${2:?--network needs a host name}"; shift 2 ;;
+    --ports) APP_ADDRESSES=port; shift ;;
+    --subdomains) APP_ADDRESSES=subdomain; shift ;;
+    --interactive) INTERACTIVE=1; shift ;;
+    --localhost) LOCALHOST=1; shift ;;
     --name) NAME="$2"; shift 2 ;;
     --config) CONFIG_FILE="$2"; shift 2 ;;
     --caddy) CADDY_BIN="$(realpath -m "$2")"; shift 2 ;;
@@ -38,11 +58,26 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$NAME" in *[!a-z0-9-]*|"") echo "--name may only use a-z, 0-9 and -" >&2; exit 2 ;; esac
+if [ "$LOCALHOST" = 1 ] && [ -n "$NETWORK_HOST$APP_ADDRESSES" ]; then
+  echo "--localhost serves this computer only: leave out --network, --ports and --subdomains." >&2; exit 2
+fi
+if [ "$INTERACTIVE" = 1 ]; then
+  [ "$LOCALHOST" = 0 ] && [ -z "$NETWORK_HOST$APP_ADDRESSES" ] ||
+    { echo "--interactive asks for the address: leave out --localhost, --network, --ports and --subdomains." >&2; exit 2; }
+  [ -t 0 ] || { echo "--interactive needs a terminal to ask on." >&2; exit 2; }
+fi
+[ "$LOCALHOST" = 0 ] || APP_ADDRESSES=localhost
 
 INSTALL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONFIG_FILE="$(realpath -m "$CONFIG_FILE")"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 export TC_CONFIG="$CONFIG_FILE"
+
+# A first install, with someone there to answer. An update never stops to ask.
+if [ "$LOCALHOST" = 0 ] && [ -z "$NETWORK_HOST$APP_ADDRESSES" ] && [ -t 0 ] &&
+  [ ! -e "$CONFIG_FILE" ] && [ ! -e "$UNIT_DIR/$NAME.service" ]; then
+  INTERACTIVE=1
+fi
 
 step() { printf '\n==> %s\n' "$*"; }
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
@@ -71,23 +106,53 @@ step "Reading config from $CONFIG_FILE"
 # What a unit override or environment.d sets for the manager, which this shell doesn't see.
 TC_UNIT_ENVIRONMENT="$(systemctl --user show "$NAME.service" -p Environment --value 2>/dev/null || true) $(systemctl --user show-environment 2>/dev/null || true)"
 export TC_UNIT_ENVIRONMENT
-CONVERSION="$(helper conversion ${NETWORK_HOST:+"$NETWORK_HOST"})" || fail "Nothing was changed."
+# Whether the host was picked here rather than by the owner, who then still has to agree to a conversion.
+CHOSEN=0
+if [ "$INTERACTIVE" = 1 ]; then
+  step "Choosing how App Toolchest is reached"
+  ANSWER="$(helper wizard)" || fail "Nothing was changed."
+  read -r APP_ADDRESSES NETWORK_HOST <<<"$ANSWER"
+  CHOSEN=1
+fi
+if [ "$NETWORK_HOST" = auto ]; then
+  CHOSEN=1
+  # What was chosen and why goes to the terminal; only the name comes back.
+  NETWORK_HOST="$(helper choose-host "$APP_ADDRESSES")" || fail "Nothing was changed."
+  CURRENT_HOST="$(helper config 2>/dev/null | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0, "utf8") || "{}").networkHost ?? "")' || true)"
+  if [ -n "$CURRENT_HOST" ] && [ "$CURRENT_HOST" != "$NETWORK_HOST" ]; then
+    printf '\n%s no longer leads here. Changing to %s signs everyone out, and git remotes need the new address.\n' "$CURRENT_HOST" "$NETWORK_HOST"
+    [ -t 0 ] || fail "Nothing was changed. To go ahead, run this again with --network $NETWORK_HOST."
+    read -r -p "Go ahead? [y/N] " answer
+    case "$answer" in [yY]|[yY][eE][sS]) ;; *) fail "Nothing was changed." ;; esac
+  fi
+fi
+CONVERSION="$(helper conversion "$NETWORK_HOST" "$APP_ADDRESSES")" || fail "Nothing was changed."
 if [ -n "$CONVERSION" ]; then
   printf '%s\n\n' "$CONVERSION"
-  if [ -z "$NETWORK_HOST" ]; then
+  if [ -z "$NETWORK_HOST" ] || [ "$CHOSEN" = 1 ]; then
     [ -t 0 ] || fail "Nothing was changed. To go ahead, run this again with --network HOST."
     read -r -p "Go ahead? [y/N] " answer
     case "$answer" in [yY]|[yY][eE][sS]) ;; *) fail "Nothing was changed." ;; esac
   fi
 fi
-CONFIG_JSON="$(helper check ${NETWORK_HOST:+"$NETWORK_HOST"})" || fail "Nothing was changed."
+CONFIG_JSON="$(helper check "$NETWORK_HOST" "$APP_ADDRESSES")" || fail "Nothing was changed."
 cfg() { node -e 'process.stdout.write(String(JSON.parse(process.argv[1])[process.argv[2]] ?? ""))' "$CONFIG_JSON" "$1"; }
 DATA_DIR="$(cfg dataDir)"
 PUBLIC_URL="$(cfg publicUrl)"
+# Keeping sign-in cookies from apps relies on how Caddy rewrites headers, which is tested on current releases.
+if [ -n "$CADDY_BIN" ] && [ "$(cfg appAddresses)" = port ]; then
+  [ "$(printf '%s\n2.11\n' "$CADDY_VERSION_FOUND" | sort -V | head -n1)" = 2.11 ] ||
+    fail "A port for each app needs Caddy 2.11 or newer (--caddy has $CADDY_VERSION_FOUND). Leave --caddy out to use the pinned one."
+fi
 HOST="$(cfg networkHost)"
 CADDY_PORTS=("$(cfg caddyPort)")
 TLS="$(cfg tls)"
 [ -z "$HOST" ] || [ "$TLS" = proxy ] || CADDY_PORTS=("$(cfg httpsPort)" "${CADDY_PORTS[@]}")
+# With a port per app, the ports apps get, as START-END.
+APP_PORTS=
+if [ "$(cfg appAddresses)" = port ]; then
+  APP_PORTS="$(node -e 'const r = JSON.parse(process.argv[1]).appPortRange; process.stdout.write(`${r.start}-${r.end}`)' "$CONFIG_JSON")"
+fi
 # Caddy does not run as root, so the kernel decides whether it may use a low port.
 LOWEST_PORT="$(cat /proc/sys/net/ipv4/ip_unprivileged_port_start 2>/dev/null || echo 1024)"
 for port in "${CADDY_PORTS[@]}"; do
@@ -96,7 +161,7 @@ Allow ordinary users to use it, then run this script again:
   echo net.ipv4.ip_unprivileged_port_start=$port | sudo tee /etc/sysctl.d/50-app-toolchest.conf && sudo sysctl --system
 The file keeps the setting after a reboot. It holds for every user and every port from $port up."
 done
-helper write-config ${NETWORK_HOST:+"$NETWORK_HOST"}
+helper write-config "$NETWORK_HOST" "$APP_ADDRESSES"
 echo "data dir:   $DATA_DIR"
 echo "public URL: $PUBLIC_URL"
 
@@ -180,12 +245,17 @@ UNINSTALL="scripts/uninstall.sh"
 if [ -n "$HOST" ]; then
   step "Checking network mode"
   WARNINGS="$(helper names)"
-  if [ -n "$WARNINGS" ]; then
+  if [ -n "$WARNINGS" ] && [ -n "$APP_PORTS" ]; then
+    printf '%s\n' "$WARNINGS"
+    echo "Other devices can't open App Toolchest until $HOST leads to this machine. Try: scripts/install.sh --network auto"
+  elif [ -n "$WARNINGS" ]; then
     printf '%s\n' "$WARNINGS"
     WHERE="this machine"
     [ "$TLS" != proxy ] || WHERE="your proxy"
     echo "Other devices can't open App Toolchest until your DNS sends $HOST and *.$HOST to $WHERE."
     echo "How to do that: https://tmac1973.github.io/app-toolchest/network"
+  elif [ -n "$APP_PORTS" ]; then
+    echo "$HOST leads to this machine. Apps are on ports $APP_PORTS of it."
   elif [ "$TLS" = proxy ]; then
     echo "$HOST and the names under it resolve."
   else
@@ -213,10 +283,12 @@ EOF
   else
     printf '\nOpen these ports in the firewall, for your own network only: %s\n' "${CADDY_PORTS[*]}"
   fi
+  [ -z "$APP_PORTS" ] || echo "and, for the apps: $APP_PORTS"
   if command -v firewall-cmd >/dev/null 2>&1; then
-    printf '  sudo firewall-cmd --permanent%s && sudo firewall-cmd --reload\n' "$(printf ' --add-port=%s/tcp' "${CADDY_PORTS[@]}")"
+    printf '  sudo firewall-cmd --permanent%s && sudo firewall-cmd --reload\n' \
+      "$(printf ' --add-port=%s/tcp' "${CADDY_PORTS[@]}" ${APP_PORTS:+"$APP_PORTS"})"
   elif command -v ufw >/dev/null 2>&1; then
-    for port in "${CADDY_PORTS[@]}"; do echo "  sudo ufw allow $port/tcp"; done
+    for port in "${CADDY_PORTS[@]}" ${APP_PORTS:+"${APP_PORTS/-/:}"}; do echo "  sudo ufw allow $port/tcp"; done
   fi
 fi
 if [ -n "$OLD_PUBLIC_URL" ] && [ "$OLD_PUBLIC_URL" != "$PUBLIC_URL" ] && [ "$HOST$OLD_PUBLIC_URL" != unknown ]; then

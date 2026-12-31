@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import type { Config } from "../config.js";
 import { CLIENT_IP_HEADER } from "../http/client-ip.js";
 import { authorityDir, caddyStorage } from "../tls/authority.js";
@@ -59,7 +60,12 @@ http://localhost:${c.caddyPort} {
  * localhost, and gets a redirect like any other.
  */
 function renderNetworkCaddyfile(c: Config, host: string, opts: { persist?: boolean }): string {
-  const persist = opts.persist === false ? "\n\tpersist_config off" : "";
+  const byPort = c.appAddresses === "port";
+  // With a port per app, never: Caddy would not start from a saved config while
+  // another program holds one of those ports. The manager puts them back.
+  const persist = byPort || opts.persist === false ? "\n\tpersist_config off" : "";
+  // Browsers send no server name to an address.
+  const defaultSni = isIP(host) ? `\n\tdefault_sni ${host}` : "";
   const site = (name: string) => `https://${name}${c.httpsPort === 443 ? "" : `:${c.httpsPort}`}`;
   const own = c.tls === "internal";
   // With files, "off" also keeps Caddy from ever asking a public authority for a name they don't cover.
@@ -89,14 +95,36 @@ function renderNetworkCaddyfile(c: Config, host: string, opts: { persist?: boole
 \tadmin ${new URL(c.caddyAdmin).host}
 \thttp_port ${c.caddyPort}
 \thttps_port ${c.httpsPort}
-\tauto_https ${own ? "disable_redirects" : "off"}${persist}${authority}
+\tauto_https ${own ? "disable_redirects" : "off"}${persist}${authority}${defaultSni}
 \tservers :${c.httpsPort} {
 \t\tname ${SERVER}
 \t\tprotocols h1 h2
 \t}
 }
 
-# The manager UI, MCP endpoint and git server; and names without an app route.
+${byPort ? portSites() : hostSites()}
+
+# Plain HTTP: ${own ? "the authority's certificate, for devices that don't trust it yet, and redirects." : "redirects only."}
+# Temporary ones, or browsers would keep redirecting localhost after network mode is turned off.
+http://:${c.caddyPort} {${download}
+\thandle {
+\t\t@site host ${byPort ? host : `${host} *.${host}`}
+\t\tredir @site ${site("{host}")}{uri} 307
+\t\t@localhost host localhost
+\t\tredir @localhost ${site(host)}{uri} 307${
+    byPort
+      ? ""
+      : `
+\t\t@localapp host *.localhost
+\t\tredir @localapp ${site(`{labels.1}.${host}`)}{uri} 307`
+  }
+\t\trespond "No app here" 404
+\t}
+}
+`;
+
+  function hostSites(): string {
+    return `# The manager UI, MCP endpoint and git server; and names without an app route.
 https://${host}:${c.httpsPort}, https://*.${host}:${c.httpsPort} {
 \t${tls}
 \t@manager host ${host}
@@ -106,22 +134,23 @@ https://${host}:${c.httpsPort}, https://*.${host}:${c.httpsPort} {
 \thandle {
 \t\trespond "No app here" 404
 \t}
+}`;
+  }
+
+  /** Apps have servers of their own, which the manager adds, so this is only the manager's. */
+  function portSites(): string {
+    return `# The manager UI, MCP endpoint and git server. Apps are on ports ${c.appPortRange.start}-${c.appPortRange.end}.
+https://${host}:${c.httpsPort} {
+\t${tls}
+\t${toManager(c, "\t")}
 }
 
-# Plain HTTP: ${own ? "the authority's certificate, for devices that don't trust it yet, and redirects." : "redirects only."}
-# Temporary ones, or browsers would keep redirecting localhost after network mode is turned off.
-http://:${c.caddyPort} {${download}
-\thandle {
-\t\t@site host ${host} *.${host}
-\t\tredir @site ${site("{host}")}{uri} 307
-\t\t@localhost host localhost
-\t\tredir @localhost ${site(host)}{uri} 307
-\t\t@localapp host *.localhost
-\t\tredir @localapp ${site(`{labels.1}.${host}`)}{uri} 307
-\t\trespond "No app here" 404
-\t}
-}
-`;
+# Other names for this machine.
+https://:${c.httpsPort} {
+\t${tls}
+\trespond "Open App Toolchest at ${c.publicUrl}" 404
+}`;
+  }
 }
 
 /**

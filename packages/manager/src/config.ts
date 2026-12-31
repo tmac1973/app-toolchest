@@ -39,26 +39,27 @@ const loopbackUrl = z.url().transform((u, ctx) => {
   return u.replace(/\/+$/, "");
 });
 
-/** A name this machine can have in DNS together with every name under it. */
-const networkHost = z
-  .string()
-  .transform((s) => s.trim().toLowerCase())
-  .superRefine((host, ctx) => {
-    const labels = host.split(".");
-    const problem =
-      isIP(host) || /^\d+$/.test(labels.at(-1)!)
-        ? "is an address; apps need names under it, so use a DNS name such as toolchest.home.arpa"
-        : !labels.every((l) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(l)) || host.length > 200
-          ? "is not a DNS name (letters, digits, dashes and dots, without a port or https://)"
-          : labels.length < 2
-            ? "needs a dot, e.g. toolchest.home.arpa: browsers don't trust a certificate for every name under a single word"
-            : labels.at(-1) === "localhost"
-              ? "always means the machine that looks it up; leave networkHost out to use localhost"
-              : labels.at(-1) === "local"
-                ? "ends in .local, which mDNS answers, and mDNS can't give names to the apps under it"
-                : null;
-    if (problem) ctx.addIssue({ code: "custom", message: `"${host}" ${problem}` });
-  });
+/** What apps are reached at in network mode. Which hosts work depends on `appAddresses`. */
+const networkHost = z.string().transform((s) => s.trim().toLowerCase());
+
+/** Why `host` can't be the network host, or null. */
+export function hostProblem(host: string, appAddresses: "subdomain" | "port"): string | null {
+  const labels = host.split(".");
+  const ip = isIP(host);
+  const numeric = /^\d+$/.test(labels.at(-1)!);
+  const named = labels.every((l) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(l)) && host.length <= 200;
+  if (labels.at(-1) === "localhost") return "always means the machine that looks it up; leave networkHost out to use localhost";
+  if (appAddresses === "port") {
+    if (ip === 4) return /^(127\.|0\.)/.test(host) ? "is not an address other devices can reach" : null;
+    if (ip === 6) return "is an IPv6 address; use an IPv4 address or a name";
+    return !named || numeric ? "is not a DNS name or an IPv4 address (without a port or https://)" : null;
+  }
+  if (ip || numeric) return 'is an address; apps need names under it, so use a DNS name such as toolchest.home.arpa, or set appAddresses = "port"';
+  if (!named) return "is not a DNS name (letters, digits, dashes and dots, without a port or https://)";
+  if (labels.length < 2) return "needs a dot, e.g. toolchest.home.arpa: browsers don't trust a certificate for every name under a single word";
+  if (labels.at(-1) === "local") return "ends in .local, which mDNS answers, and mDNS can't give names to the apps under it";
+  return null;
+}
 
 /** Addresses or networks, as a list or as text with commas, which is all an environment variable can hold. */
 const addressRanges = z.preprocess(
@@ -86,6 +87,8 @@ const configSchema = z.object({
   caddyPort: z.coerce.number().int().min(1).max(65535),
   portRange,
   networkHost: networkHost.optional(),
+  appAddresses: z.enum(["subdomain", "port"]),
+  appPortRange: portRange,
   httpsPort: z.coerce.number().int().min(1).max(65535),
   tls: z.enum(["internal", "files", "proxy"]),
   tlsCert: z.string().min(1).optional(),
@@ -106,6 +109,8 @@ export const ENV_KEYS = {
   caddyPort: "TC_CADDY_PORT",
   portRange: "TC_PORT_RANGE",
   networkHost: "TC_NETWORK_HOST",
+  appAddresses: "TC_APP_ADDRESSES",
+  appPortRange: "TC_APP_PORT_RANGE",
   httpsPort: "TC_HTTPS_PORT",
   tls: "TC_TLS",
   tlsCert: "TC_TLS_CERT",
@@ -179,6 +184,8 @@ export function loadConfig(opts: LoadConfigOptions = {}): Config {
     caddyAdmin: "http://127.0.0.1:2019",
     caddyPort: 8080,
     portRange: "41000-41999",
+    appAddresses: "subdomain",
+    appPortRange: "9000-9999",
     httpsPort: 8443,
     tls: "internal",
     podmanSocket: join(runtimeDir, "podman", "podman.sock"),
@@ -226,7 +233,14 @@ export function loadConfig(opts: LoadConfigOptions = {}): Config {
     if (config.tls !== mode && config[key]) throw invalid(`${named(key)} only works with tls = "${mode}".`);
   }
   if (config.tls !== "internal" && !config.networkHost) throw invalid(`tls = "${config.tls}" needs ${named("networkHost")}.`);
+  if (config.appAddresses === "port") {
+    if (!config.networkHost) throw invalid(`appAddresses = "port" needs ${named("networkHost")}.`);
+    if (config.tls === "proxy") throw invalid('appAddresses = "port" doesn\'t work behind a proxy (tls = "proxy").');
+    checkAppPortRange(config, invalid);
+  }
   if (config.networkHost) {
+    const problem = hostProblem(config.networkHost, config.appAddresses);
+    if (problem) throw invalid(`networkHost: "${config.networkHost}" ${problem}`);
     if (isSet("publicUrl")) {
       throw new Error(
         `Invalid configuration: publicUrl can't be set together with networkHost, which decides every address. Remove it from ${configFile} or the environment (${ENV_KEYS.publicUrl}).`,
@@ -239,6 +253,24 @@ export function loadConfig(opts: LoadConfigOptions = {}): Config {
     config.publicUrl = `https://${config.networkHost}${config.httpsPort === 443 ? "" : `:${config.httpsPort}`}`;
   }
   return config;
+}
+
+/** Caddy listens on these for apps, on every interface, so nothing else may use them. */
+function checkAppPortRange(config: Config, invalid: (message: string) => Error): void {
+  const { start, end } = config.appPortRange;
+  const range = `appPortRange ${start}-${end}`;
+  if (start <= config.portRange.end && config.portRange.start <= end) {
+    throw invalid(`${range} overlaps portRange ${config.portRange.start}-${config.portRange.end}.`);
+  }
+  const taken = {
+    httpsPort: config.httpsPort,
+    caddyPort: config.caddyPort,
+    listen: listenAddress(config).port,
+    caddyAdmin: Number(new URL(config.caddyAdmin).port),
+  };
+  for (const [key, port] of Object.entries(taken)) {
+    if (port >= start && port <= end) throw invalid(`${range} contains ${key}'s port ${port}.`);
+  }
 }
 
 /** Create the data directory (mode 0700) if it is missing. */

@@ -1,12 +1,17 @@
+import { isIP } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { addressesOf, type Sites } from "../addresses.js";
 import type { Config } from "../config.js";
 import { CLIENT_IP_HEADER } from "../http/client-ip.js";
 import { SERVER } from "./caddyfile.js";
+import { REQUEST_COOKIE, RESPONSE_COOKIE } from "./cookies.js";
 
-const ROUTES_PATH = `/config/apps/http/servers/${SERVER}/routes`;
+const SERVERS_PATH = "/config/apps/http/servers";
+const ROUTES_PATH = `${SERVERS_PATH}/${SERVER}/routes`;
 const ID_PREFIX = "tc-";
+/** Servers of their own, one per port, with `appAddresses = "port"`. */
+const SERVER_PREFIX = "tc-app-";
 /** Waits before a change that lost its connection to Caddy is made again. */
 const RETRY_MS = [50, 250];
 
@@ -25,6 +30,15 @@ export interface RoutedApp {
   name: string;
   previewPort: number;
   livePort: number;
+  /** The ports browsers use, with `appAddresses = "port"`. */
+  publicPreviewPort?: number | null;
+  publicLivePort?: number | null;
+}
+
+/** An app that Caddy could not be set up for, while the others were. */
+export interface RouteFailure {
+  name: string;
+  error: string;
 }
 
 interface Route {
@@ -57,25 +71,69 @@ export class CaddyAdmin {
     ];
   }
 
+  /** The server of each of an app's ports, by name. Empty for an app without public ports. */
+  appServers(app: RoutedApp): Record<string, object> {
+    const servers: Record<string, object> = {};
+    const sides = [
+      ["live", app.publicLivePort, app.livePort],
+      ["preview", app.publicPreviewPort, app.previewPort],
+    ] as const;
+    for (const [side, publicPort, port] of sides) {
+      if (publicPort) servers[`${SERVER_PREFIX}${app.name}-${side}`] = this.portServer(publicPort, port);
+    }
+    return servers;
+  }
+
   async upsertAppRoutes(app: RoutedApp): Promise<void> {
-    for (const route of this.appRoutes(app)) await this.upsertRoute(route);
+    if (!this.byPort) {
+      for (const route of this.appRoutes(app)) await this.upsertRoute(route);
+      return;
+    }
+    for (const [id, server] of Object.entries(this.appServers(app))) await this.upsertServer(id, server);
   }
 
   async removeAppRoutes(name: string): Promise<void> {
-    await this.removeRoute(`${ID_PREFIX}${name}-live`);
-    await this.removeRoute(`${ID_PREFIX}${name}-preview`);
+    for (const side of ["live", "preview"]) {
+      if (this.byPort) await this.removeServer(`${SERVER_PREFIX}${name}-${side}`);
+      else await this.removeRoute(`${ID_PREFIX}${name}-${side}`);
+    }
   }
 
   /**
-   * Make Caddy's `tc-*` routes match exactly these apps. Idempotent.
+   * Make Caddy's `tc-*` routes and servers match exactly these apps. Idempotent.
+   * With a port per app, one that another program holds only costs its own app:
+   * those are returned, and the others are still set up.
    */
-  async syncAll(apps: RoutedApp[]): Promise<void> {
-    const wanted = apps.flatMap((a) => this.appRoutes(a));
+  async syncAll(apps: RoutedApp[]): Promise<RouteFailure[]> {
+    const wanted = this.byPort ? [] : apps.flatMap((a) => this.appRoutes(a));
     const wantedIds = new Set(wanted.map((r) => r["@id"]));
     for (const id of await this.routeIds()) {
       if (id.startsWith(ID_PREFIX) && !wantedIds.has(id)) await this.removeRoute(id);
     }
+    // Before adding any, so none still holds a port that another app gets now.
+    const wantedServers = new Set(this.byPort ? apps.flatMap((a) => Object.keys(this.appServers(a))) : []);
+    for (const id of await this.serverIds()) {
+      if (!wantedServers.has(id)) await this.removeServer(id);
+    }
     for (const route of wanted) await this.upsertRoute(route);
+    const failures: RouteFailure[] = [];
+    if (!this.byPort) return failures;
+    for (const app of apps) {
+      try {
+        await this.upsertAppRoutes(app);
+      } catch (err) {
+        // Caddy not answering is nothing to do with this app.
+        if (!(err instanceof CaddyError) || err.status === 0) throw err;
+        failures.push({ name: app.name, error: err.message });
+      }
+    }
+    return failures;
+  }
+
+  /** Names of the app servers Caddy has now. */
+  async serverIds(): Promise<string[]> {
+    const servers = (await this.request("GET", SERVERS_PATH)) as Record<string, unknown> | null;
+    return Object.keys(servers ?? {}).filter((id) => id.startsWith(SERVER_PREFIX));
   }
 
   /** `@id`s of the routes currently in the main server. */
@@ -102,6 +160,21 @@ export class CaddyAdmin {
 
   removeRoute(id: string): Promise<void> {
     return this.change(() => this.deleteId(id));
+  }
+
+  private upsertServer(id: string, server: object): Promise<void> {
+    return this.change(async () => {
+      const path = `${SERVERS_PATH}/${id}`;
+      const existing = await this.request("GET", path);
+      if (isDeepStrictEqual(existing, server)) return;
+      await this.request(existing ? "PATCH" : "PUT", path, server);
+    });
+  }
+
+  private removeServer(id: string): Promise<void> {
+    return this.change(async () => {
+      await this.request("DELETE", `${SERVERS_PATH}/${id}`, undefined, [404]);
+    });
   }
 
   /**
@@ -134,6 +207,52 @@ export class CaddyAdmin {
         },
       ],
       terminal: true,
+    };
+  }
+
+  private get byPort(): boolean {
+    return this.config.appAddresses === "port";
+  }
+
+  /**
+   * An app's side on a port of its own, without our cookies either way. The
+   * response filter is `deferred`: only then does it see the answer that
+   * upgrades to a WebSocket. Two more headers reach past the app's own port and
+   * go too: `Clear-Site-Data` would sign people out of everything else on this
+   * host, and `Strict-Transport-Security` would force HTTPS on all its ports.
+   */
+  private portServer(publicPort: number, port: number): object {
+    const host = this.config.networkHost!;
+    return {
+      listen: [`:${publicPort}`],
+      protocols: ["h1", "h2"],
+      automatic_https: { disable: true },
+      // Browsers send no server name to an address, so say which certificate that is.
+      tls_connection_policies: [isIP(host) ? { default_sni: host } : {}],
+      routes: [
+        {
+          handle: [
+            {
+              handler: "headers",
+              response: {
+                deferred: true,
+                delete: ["Clear-Site-Data", "Strict-Transport-Security"],
+                replace: { "Set-Cookie": [{ search_regexp: RESPONSE_COOKIE, replace: "" }] },
+              },
+            },
+            {
+              handler: "reverse_proxy",
+              headers: {
+                request: {
+                  set: { [CLIENT_IP_HEADER]: ["{http.vars.client_ip}"] },
+                  replace: { Cookie: [{ search_regexp: REQUEST_COOKIE, replace: "" }] },
+                },
+              },
+              upstreams: [{ dial: `127.0.0.1:${port}` }],
+            },
+          ],
+        },
+      ],
     };
   }
 

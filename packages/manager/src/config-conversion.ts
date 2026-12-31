@@ -29,12 +29,43 @@ function without(text: string, key: string): string {
   return text.replace(new RegExp(String.raw`${assignment(key)}.*(?:\r?\n|$)`, "m"), "");
 }
 
+/** `text` with the text setting `key` set to `value`. */
+export function withSetting(text: string, key: string, value: string): string {
+  const line = `${key} = ${JSON.stringify(value)}`;
+  const old = new RegExp(String.raw`${assignment(key)}[ \t]*(?:"[^"\n]*"|'[^'\n]*')`, "m");
+  if (old.test(text)) return text.replace(old, () => line);
+  return `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}${line}\n`;
+}
+
 /** `text` with `networkHost` set to `host`. */
 export function withNetworkHost(text: string, host: string): string {
-  const line = `networkHost = ${JSON.stringify(host)}`;
-  const value = new RegExp(String.raw`${assignment("networkHost")}[ \t]*(?:"[^"\n]*"|'[^'\n]*')`, "m");
-  if (value.test(text)) return text.replace(value, () => line);
-  return `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}${line}\n`;
+  return withSetting(text, "networkHost", host);
+}
+
+/** Settings that only mean something in network mode, or did before it. */
+const NETWORK_KEYS = ["networkHost", "appAddresses", "tls", "tlsCert", "tlsKey", "trustedProxies", "lanHost", "appDomain"];
+
+/** `text` without network mode, so that App Toolchest serves this computer only. */
+export function withoutNetwork(text: string): string {
+  const old = parseToml(text);
+  if (!NETWORK_KEYS.some((key) => key in old)) return text;
+  const expected: Record<string, unknown> = { ...old };
+  // A list may run over several lines.
+  let result = text.replace(new RegExp(String.raw`${assignment("trustedProxies")}\s*\[[^\]]*\].*(?:\r?\n|$)`, "m"), "");
+  // With lanHost, publicUrl is the address it went with.
+  for (const key of "lanHost" in old ? [...NETWORK_KEYS, "publicUrl"] : NETWORK_KEYS) {
+    delete expected[key];
+    result = without(result, key);
+  }
+  if (!isDeepStrictEqual(readBack(result), expected)) {
+    throw new Error(`The config file is written in a way this script can't edit safely. Remove ${NETWORK_KEYS.join(", ")} from it yourself.`);
+  }
+  // Network mode takes its addresses from the host. Without it, publicUrl has to name Caddy's port.
+  const { caddyPort, publicUrl } = expected;
+  if (publicUrl === undefined && typeof caddyPort === "number" && caddyPort !== 8080) {
+    return withSetting(result, "publicUrl", `http://localhost${caddyPort === 80 ? "" : `:${caddyPort}`}`);
+  }
+  return result;
 }
 
 /**

@@ -25,7 +25,7 @@ There are two ways to run it:
 
 | On your own computer | On a machine for your network |
 | --- | --- |
-| Only you use it, at `http://localhost:8080`. Nothing to prepare. | Everyone on your network can use it over HTTPS, and coding agents connect from any computer. Choose a name and add a DNS entry first. |
+| Only you use it, at `http://localhost:8080`. Nothing to prepare. | Everyone on your network can use it over HTTPS, and coding agents connect from any computer. Works with or without a DNS entry of your own. |
 | Continue here. | See [Running it for your network](docs/network.md). |
 
 ```bash
@@ -51,7 +51,7 @@ The full documentation is at **<https://tmac1973.github.io/app-toolchest/>**. Th
 - [Getting started](docs/getting-started.md): from nothing to a first app
 - [Installing](docs/install.md): prerequisites, configuration, updates, uninstall
 - [Connecting a coding harness](docs/connect-harness.md): Claude Code, other MCP clients, grants, auditing
-- [Running it for your network](docs/network.md): DNS, certificates, and opening apps on other devices over HTTPS
+- [Running it for your network](docs/network.md): names or ports, certificates, and opening apps on other devices over HTTPS
 - [Configuration](docs/configuration.md): every setting
 - [Trust model](docs/trust-model.md): what a connected agent can do, and what the container does and does not protect
 - The templates [web-pocketbase](docs/templates/web-pocketbase.md), [static](docs/templates/static.md) and [node-sqlite](docs/templates/node-sqlite.md): what's in an app

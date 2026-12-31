@@ -63,7 +63,7 @@ function send(port: number, path: string, o: { host: string; from?: string; head
 }
 
 describe("with the owner's certificate files", () => {
-  const files = { certFile: join(root, "server.crt"), keyFile: join(root, "server.key"), host: HOST };
+  const files = { certFile: join(root, "server.crt"), keyFile: join(root, "server.key"), host: HOST, wildcard: true };
   const put = ({ cert, key }: { cert: string; key: string }) => (writeFileSync(files.certFile, cert), writeFileSync(files.keyFile, key));
   let deps: TestDeps;
   let caddy: { stop: () => void };
