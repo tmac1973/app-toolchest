@@ -33,7 +33,7 @@ features:
 ## Two ways to run it
 
 - **[On your own computer](./getting-started).** Everything is at `localhost`, and nobody else can reach it. One command installs it.
-- **[On a machine for your network](./network).** A server at home or in the office, with HTTPS. Everyone there can open the apps, and coding agents connect from any computer. You choose a name and add one DNS entry first.
+- **[On a machine for your network](./network).** A server at home or in the office, with HTTPS. Everyone there can open the apps, and coding agents connect from any computer. Add one DNS entry to give each app a name, or none to give each app a port.
 
 You can start on your own computer and switch later.
 

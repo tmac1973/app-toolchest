@@ -2,7 +2,57 @@
 
 By default App Toolchest is reachable only from the machine it runs on. In network mode it serves every device on your network, over HTTPS. Install it on a server or a spare machine, and anyone at home or in the office can open the apps, manage them, and connect a coding agent from their own computer.
 
-This page goes from choosing a name to opening your first app on a second device. It is meant for a home or office network, and it has not been tested on the public internet. Don't forward the ports through your router.
+This page goes from installing to opening your first app on a second device. It is meant for a home or office network, and it has not been tested on the public internet. Don't forward the ports through your router.
+
+## Names or ports
+
+Apps can be told apart in two ways:
+
+| | A name for each app (the default) | A port for each app |
+| --- | --- | --- |
+| Address of app `shop` | `https://shop.toolchest.home.arpa:8443` | `https://192.168.1.20:9000` |
+| Setting up DNS | a wildcard entry in your router or DNS server | nothing |
+| Cookies | each app has its own | all apps share them |
+
+**Use names if you can add a wildcard DNS entry.** It keeps apps further apart, and the addresses are easier to read. Follow this page from [Choose a name](#choose-a-name).
+
+**Use ports if you can't**, or don't want to touch your router. Follow [A port for each app](#a-port-for-each-app).
+
+## A port for each app
+
+On the server, get [the prerequisites](./install#what-you-need), then:
+
+```bash
+git clone https://github.com/tmac1973/app-toolchest.git ~/app-toolchest
+cd ~/app-toolchest
+scripts/install.sh --ports --network auto
+```
+
+`auto` looks for a way other devices can reach the machine and takes the first that works:
+
+| What it takes | Example | Works for | Stops working when |
+| --- | --- | --- | --- |
+| The name your router's DNS already has for the machine | `box.home.arpa` | devices that use the router's DNS | a VPN or a browser's "secure DNS" goes around the router |
+| The machine's mDNS name, as [Avahi](https://avahi.org/) publishes it | `box.local` | most computers and phones, not containers and some Android devices | another machine takes the name, and Avahi renames this one (to `box-2.local`, say) |
+| Its IP address | `192.168.1.20` | every device | the address changes |
+
+It says which it chose and lists the others. To use a different one, give it instead of `auto`, such as `--network 192.168.1.20`. With an IP address, give the server a DHCP reservation (often called a static lease) in the router, so the address stays. If the host stops leading to the server, the manager's home page says so.
+
+The manager is at `https://<host>:8443`. Each app gets two ports from `9000-9999` (change it with `appPortRange`), one for its preview and one for its live site, and keeps them. The ports of a deleted app are not given out again until the range is used up, because browsers tie what a site has stored to its port.
+
+[Open the firewall](#open-the-firewall) for `8443`, `8080` and the app ports:
+
+```bash
+sudo ufw allow 8443/tcp && sudo ufw allow 8080/tcp && sudo ufw allow 9000:9999/tcp
+```
+
+Then carry on with [the certificate](#choose-where-the-certificate-comes-from) and [your first app](#open-your-first-app-on-another-device). Your own certificate has to be valid for the host alone, with an IP address listed as an IP address. A [reverse proxy](#behind-your-own-proxy) doesn't work with ports.
+
+::: warning Apps are not kept apart from each other
+Browsers don't separate cookies by port. App Toolchest keeps its own sign-in cookies, and those of haruspex-server, away from apps, but apps share their other cookies with each other, and a preview with its live site. Only let people who trust each other build apps here. [The trust model](./trust-model#a-port-for-each-app) has the details.
+:::
+
+To switch between names and ports later, run the installer with `--ports` or `--subdomains`, and the host to use. Apps and data stay. The apps' addresses change, so anything that has them has to be updated, and if the host changes too, coding agents sign in again and git clones need the new address.
 
 ## Choose a name
 
@@ -16,7 +66,7 @@ Apps are told apart by hostname. On a single machine, `shop.localhost` works wit
 
 `home.arpa` is reserved for home networks, so it never clashes with a name on the internet. A subdomain of a domain you own works too. These don't:
 
-- a plain IP address, because apps couldn't have names under it,
+- a plain IP address, because apps couldn't have names under it (with [a port for each app](#a-port-for-each-app) it works),
 - a single word such as `toolchest`, because browsers don't accept a certificate for every name under one,
 - a name ending in `.local`, because devices look those up with mDNS, which can't answer for the apps underneath.
 
@@ -89,7 +139,7 @@ It writes `networkHost` to the config file, checks that the names lead to this m
 
 ## Open the firewall
 
-Other devices need `httpsPort` and `caddyPort`, 8443 and 8080 by default. With firewalld:
+Other devices need `httpsPort` and `caddyPort`, 8443 and 8080 by default, and with [a port for each app](#a-port-for-each-app) the range `appPortRange` too. With firewalld:
 
 ```bash
 sudo firewall-cmd --permanent --add-port=8443/tcp --add-port=8080/tcp && sudo firewall-cmd --reload
@@ -290,6 +340,7 @@ httpsPort = 443
 
 ## What others on the network can see
 
+- **With a port for each app, the list of ports.** Anyone can try them one by one, so an app's name doesn't have to be guessed.
 - **Every preview and live site.** They have no login of their own, so anyone who knows or guesses an app's name can open both. An app that should be private needs its own accounts.
 - **The preview's source code.** Previews run the Vite dev server, which hands out the source files.
 - **PocketBase's login page** at `/_/` in apps that use PocketBase. App Toolchest gives each one a random password.

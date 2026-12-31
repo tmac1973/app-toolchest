@@ -80,7 +80,7 @@ The first install downloads Caddy and a headless Chromium (for preview screensho
 
 ## Install
 
-This is the install for one computer. For a machine that other devices use, choose a name and set up DNS first: see [Running it for your network](./network).
+This is the install for one computer. For a machine that other devices use, see [Running it for your network](./network).
 
 ```bash
 git clone https://github.com/tmac1973/app-toolchest.git ~/app-toolchest
@@ -109,7 +109,13 @@ Defaults work for a single machine. To use App Toolchest from other devices as w
 scripts/install.sh --network toolchest.home.arpa
 ```
 
-[Running it for your network](./network) explains what the name needs and how devices come to trust the server. If you have a certificate or a reverse proxy already, it shows how to use those instead.
+If you can't add the wildcard DNS entry that this needs, serve each app on a port instead. No DNS setup is needed:
+
+```bash
+scripts/install.sh --ports --network auto
+```
+
+[Running it for your network](./network) compares the two and explains how devices come to trust the server. If you have a certificate or a reverse proxy already, it shows how to use those instead.
 
 To change ports or the data directory, write `~/.config/app-toolchest/config.toml` and run the installer again. [Configuration](./configuration) lists every setting.
 
