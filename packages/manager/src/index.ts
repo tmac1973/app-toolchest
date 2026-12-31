@@ -3,7 +3,7 @@ import { addressesOf } from "./addresses.js";
 import { BackupService } from "./apps/backups.js";
 import { ExportService } from "./apps/export.js";
 import { AppLocks } from "./apps/locks.js";
-import { moveToPublicPort, reconcile } from "./apps/reconcile.js";
+import { keepRoutes, moveToPublicPort, reconcile } from "./apps/reconcile.js";
 import { ReleaseService } from "./apps/releases.js";
 import { AppService } from "./apps/service.js";
 import { UpgradeService } from "./apps/upgrade.js";
@@ -81,7 +81,10 @@ export async function main(): Promise<void> {
       if (r.started.length) console.info(`[manager] restarted apps: ${r.started.join(", ")}`);
     })
     .finally(finishRecovery)
-    .then(() => moveToPublicPort(apps, locks));
+    .then(() => {
+      if (config.appAddresses === "port") keepRoutes(apps, caddy);
+      return moveToPublicPort(apps, locks);
+    });
   void exports.recover(locks);
   deps.certificate?.start();
 

@@ -1,22 +1,22 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { isValidAppName, type agentApi, type Backend, type MountName } from "@toolchest/shared";
-import { and, eq, type SQL } from "drizzle-orm";
+import { and, eq, inArray, type SQL } from "drizzle-orm";
 import { addressesOf, type Sites } from "../addresses.js";
 import { audit } from "../audit.js";
 import type { Config } from "../config.js";
 import { open, randomPassword, randomToken, seal, sha256, type SecretKey } from "../crypto.js";
 import type { Db } from "../db/index.js";
-import { apps, type AppStatus } from "../db/schema.js";
+import { apps, retiredPorts, type AppStatus } from "../db/schema.js";
 import { previewIndexFile } from "../git/post-receive.js";
 import type { RepoStore } from "../git/repos.js";
-import type { CaddyAdmin } from "../routing/caddy.js";
+import type { CaddyAdmin, RoutedApp } from "../routing/caddy.js";
 import { APP_LABEL, type ContainerRuntime, type ExecResult } from "../runtime/types.js";
 import { compareVersions, ensureImage, type Template, type TemplateRegistry } from "../templates/registry.js";
 import { AgentClient } from "./agent-client.js";
 import { aborted, JobFailure, NO_JOB, type JobContext } from "../jobs/types.js";
 import { AppLocks } from "./locks.js";
 import { appPaths, containerName, exportsDir, movedContainerName, oldContainerName } from "./paths.js";
-import { allocatePorts } from "./ports.js";
+import { allocatePorts, allocatePublicPorts } from "./ports.js";
 import { PUBLIC_PORT_ENV, PublicPort } from "./public-port.js";
 import { openTerminal, type Terminal } from "./terminal.js";
 
@@ -97,7 +97,8 @@ export class AppService {
   private readonly moving = new Set<string>();
 
   constructor(private readonly d: AppServiceDeps) {
-    this.publicPort = new PublicPort(d.runtime, addressesOf(d.config).browserPort, d.moveReached);
+    const portOf = (name: string) => addressesOf(d.config).liveReloadPort(this.row(name) ?? { name });
+    this.publicPort = new PublicPort(d.runtime, portOf, d.moveReached);
   }
 
   list(): AppView[] {
@@ -167,6 +168,7 @@ export class AppService {
 
   private async insertRow(name: string, template: Template, request?: AppRequest): Promise<void> {
     const ports = await allocatePorts(this.d.db, this.d.config.portRange);
+    const publicPorts = this.d.config.appAddresses === "port" ? await allocatePublicPorts(this.d.db, this.d.config.appPortRange) : null;
     const agentToken = randomToken(32);
     // The columns are required, so apps on another backend get empty strings.
     const superuser =
@@ -184,6 +186,7 @@ export class AppService {
           previewPort: ports.preview,
           livePort: ports.live,
           agentPort: ports.agent,
+          ...(publicPorts ?? {}),
           agentTokenHash: sha256(agentToken),
           agentTokenEnc: seal(this.d.secretKey, agentToken),
           pbSuperuserEmail: superuser.email,
@@ -192,6 +195,7 @@ export class AppService {
           requestId: request?.id,
         })
         .run();
+      if (publicPorts) this.takeOutOfRetirement(publicPorts);
     } catch (err) {
       if (/UNIQUE/.test((err as Error).message)) {
         throw new AppError(409, `An app named "${name}" already exists, or its ports were just taken. Try again.`);
@@ -412,6 +416,7 @@ export class AppService {
     rmSync(appPaths(this.d.config.dataDir, name).root, { recursive: true, force: true });
     rmSync(exportsDir(this.d.config.dataDir, name), { recursive: true, force: true });
     this.d.repos.remove(name);
+    this.retirePorts(name);
     this.d.db.delete(apps).where(eq(apps.name, name)).run();
   }
 
@@ -465,12 +470,47 @@ export class AppService {
     throw new AppError(500, `App "${name}" did not become healthy in ${Math.round(timeoutMs / 1000)} s (${detail})`);
   }
 
-  routed(row: Pick<AppRow, "name" | "previewPort" | "livePort">) {
-    return { name: row.name, previewPort: row.previewPort, livePort: row.livePort };
+  routed(row: AppRow): RoutedApp {
+    const { name, previewPort, livePort, publicPreviewPort, publicLivePort } = row;
+    return { name, previewPort, livePort, publicPreviewPort, publicLivePort };
+  }
+
+  /** Every app that should have routes in Caddy. */
+  routedApps(): RoutedApp[] {
+    return this.d.db.select().from(apps).orderBy(apps.name).all().filter((r) => r.status !== "deleting").map((r) => this.routed(r));
+  }
+
+  /** With `appAddresses = "port"`, give ports to the apps made before it. */
+  async assignPublicPorts(): Promise<void> {
+    if (this.d.config.appAddresses !== "port") return;
+    for (const { name } of this.list()) {
+      const assign = this.allocation.run("ports", async () => {
+        const row = this.row(name);
+        if (!row || (row.publicPreviewPort && row.publicLivePort)) return;
+        const ports = await allocatePublicPorts(this.d.db, this.d.config.appPortRange);
+        this.d.db.update(apps).set(ports).where(eq(apps.name, name)).run();
+        this.takeOutOfRetirement(ports);
+      });
+      // Without ports it can't be reached; the others still get theirs.
+      await assign.catch((err: unknown) => this.setStatus(name, "error", (err as Error).message));
+    }
+  }
+
+  private takeOutOfRetirement({ publicPreviewPort, publicLivePort }: { publicPreviewPort: number; publicLivePort: number }): void {
+    this.d.db.delete(retiredPorts).where(inArray(retiredPorts.port, [publicPreviewPort, publicLivePort])).run();
+  }
+
+  private retirePorts(name: string): void {
+    const row = this.row(name);
+    for (const port of [row?.publicPreviewPort, row?.publicLivePort]) {
+      if (!port) continue;
+      const retiredAt = new Date();
+      this.d.db.insert(retiredPorts).values({ port, retiredAt }).onConflictDoUpdate({ target: retiredPorts.port, set: { retiredAt } }).run();
+    }
   }
 
   urls(name: string): Sites<string> {
-    return addressesOf(this.d.config).app(name);
+    return addressesOf(this.d.config).app(this.row(name) ?? { name });
   }
 
   setPreviewCommit(name: string, commit: string): void {
@@ -538,7 +578,7 @@ export class AppService {
               TC_PB_SUPERUSER_PASSWORD: open(this.d.secretKey, row.pbSuperuserPasswordEnc),
             }
           : {}),
-        [PUBLIC_PORT_ENV]: String(addressesOf(this.d.config).browserPort),
+        [PUBLIC_PORT_ENV]: String(addressesOf(this.d.config).liveReloadPort(row)),
       },
       binds: mountsOf(template).map((m) => ({ hostPath: paths[m], containerPath: template.mounts[m]! })),
       ports: [
@@ -602,7 +642,7 @@ export class AppService {
       templateVersion: r.templateVersion,
       updateTo: this.updateFor(r),
       backend: this.templateOf(r)?.backend ?? null,
-      urls: this.urls(r.name),
+      urls: addressesOf(this.d.config).app(r),
       ports: { preview: r.previewPort, live: r.livePort, agent: r.agentPort },
       previewCommit: r.previewCommit,
       liveCommit: r.liveCommit,

@@ -16,7 +16,8 @@ export const PUBLIC_PORT_ENV = "TC_PUBLIC_PORT";
 export class PublicPort {
   constructor(
     private readonly runtime: ContainerRuntime,
-    private readonly port: number,
+    /** The port for the app of this name. */
+    private readonly portOf: (name: string) => number,
     /** Tests stop here to act out a manager that dies at this point. */
     private readonly reached: (point: "renamed" | "created") => Promise<void> = () => Promise.resolve(),
   ) {}
@@ -24,14 +25,14 @@ export class PublicPort {
   /** Whether the app has a container made for another port. */
   async outdated(name: string): Promise<boolean> {
     const spec = await this.own(containerName(name), name);
-    return spec !== null && this.differs(spec);
+    return spec !== null && this.differs(spec, name);
   }
 
   /** Replace an outdated container, without starting the new one. Returns false if there was nothing to do. */
   async replace(name: string): Promise<boolean> {
     const current = containerName(name);
     const spec = await this.own(current, name);
-    if (!spec || !this.differs(spec)) return false;
+    if (!spec || !this.differs(spec, name)) return false;
     await this.runtime.stop(current, 15);
     await this.runtime.rename(current, movedContainerName(name));
     await this.reached("renamed");
@@ -41,7 +42,7 @@ export class PublicPort {
       await this.runtime.createContainer({
         ...spec,
         name: current,
-        env: { ...Object.fromEntries(ours), [PUBLIC_PORT_ENV]: String(this.port) },
+        env: { ...Object.fromEntries(ours), [PUBLIC_PORT_ENV]: String(this.portOf(name)) },
       });
     } catch (err) {
       await this.putBack(name);
@@ -71,8 +72,8 @@ export class PublicPort {
     return true;
   }
 
-  private differs(spec: ContainerSpec): boolean {
-    return spec.env?.[PUBLIC_PORT_ENV] !== String(this.port);
+  private differs(spec: ContainerSpec, name: string): boolean {
+    return spec.env?.[PUBLIC_PORT_ENV] !== String(this.portOf(name));
   }
 
   /** The container if it exists. Throws if it is not this app's, before anything touches it. */

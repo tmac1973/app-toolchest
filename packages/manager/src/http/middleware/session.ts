@@ -2,12 +2,9 @@ import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { addressesOf } from "../../addresses.js";
-import { lookupSession, SESSION_COOKIE, SESSION_TTL_MS, type CreatedSession } from "../../auth/session.js";
+import { ANON_CSRF_COOKIE, lookupSession, SESSION_COOKIE, SESSION_TTL_MS, type CreatedSession } from "../../auth/session.js";
 import { randomToken, safeEqual } from "../../crypto.js";
 import type { AppEnv } from "../context.js";
-
-/** Pre-login CSRF token (double-submit cookie) for the setup and login forms. */
-const ANON_CSRF_COOKIE = "tc_csrf";
 
 /** Paths that use bearer/basic auth instead of cookies, so CSRF does not apply. */
 const CSRF_EXEMPT_PREFIXES = ["/git/", "/mcp"];

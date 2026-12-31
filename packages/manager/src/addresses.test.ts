@@ -107,10 +107,30 @@ describe("addressesOf", () => {
       resourceMetadata: a.resourceMetadata,
       git: a.git("notes"),
       origin: a.origin,
-      app: a.app("notes"),
+      app: a.app({ name: "notes" }),
       appHosts: a.appHosts("notes"),
-      browserPort: a.browserPort,
+      browserPort: a.liveReloadPort({ name: "notes" }),
     }).toEqual(expected);
+  });
+
+  it.each([
+    [{}, "https://box.lan:9001", "https://box.lan:9000"],
+    [{ TC_NETWORK_HOST: "192.168.1.20", TC_HTTPS_PORT: "443", TC_CADDY_PORT: "80" }, "https://192.168.1.20:9001", "https://192.168.1.20:9000"],
+  ])("tells apps apart by port when asked to %j", (env, preview, live) => {
+    const config = loadConfig({ env: { TC_NETWORK_HOST: "box.lan", TC_APP_ADDRESSES: "port", ...env }, configFile: "/nonexistent.toml" });
+    const a = addressesOf(config);
+    const app = { name: "notes", publicPreviewPort: 9001, publicLivePort: 9000 };
+    expect(a.app(app)).toEqual({ preview, live });
+    expect(a.liveReloadPort(app)).toBe(9001);
+    expect(a.base).toBe(config.publicUrl);
+    expect(a.app({ name: "notes" })).toEqual({ preview: "", live: "" });
+  });
+
+  it("ignores an app's ports when apps are told apart by name", () => {
+    const a = addressesOf(loadConfig({ env: { TC_NETWORK_HOST: "box.lan" }, configFile: "/nonexistent.toml" }));
+    const app = { name: "notes", publicPreviewPort: 9001, publicLivePort: 9000 };
+    expect(a.app(app)).toEqual(a.app({ name: "notes" }));
+    expect(a.liveReloadPort(app)).toBe(8443);
   });
 
   it("says where to get the certificate, if Caddy has its own authority", () => {

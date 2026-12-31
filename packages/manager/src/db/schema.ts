@@ -48,6 +48,9 @@ export const apps = sqliteTable(
     previewPort: integer("preview_port").notNull().unique(),
     livePort: integer("live_port").notNull().unique(),
     agentPort: integer("agent_port").notNull().unique(),
+    /** The HTTPS ports browsers use, with `appAddresses = "port"`. Kept if that is switched off. */
+    publicPreviewPort: integer("public_preview_port").unique(),
+    publicLivePort: integer("public_live_port").unique(),
     agentTokenHash: text("agent_token_hash").notNull(),
     agentTokenEnc: text("agent_token_enc").notNull(),
     pbSuperuserEmail: text("pb_superuser_email").notNull(),
@@ -63,6 +66,12 @@ export const apps = sqliteTable(
   },
   (t) => [uniqueIndex("apps_app_id").on(t.appId), uniqueIndex("apps_request").on(t.requestClientId, t.requestId)],
 );
+
+/** Public ports of deleted apps. A browser still has the storage of the app that was there. */
+export const retiredPorts = sqliteTable("retired_ports", {
+  port: integer("port").primaryKey(),
+  retiredAt: integer("retired_at", { mode: "timestamp_ms" }).notNull(),
+});
 
 export const oauthClients = sqliteTable("oauth_clients", {
   clientId: text("client_id").primaryKey(),

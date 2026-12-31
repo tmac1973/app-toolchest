@@ -26,6 +26,7 @@ function fakeCaddy() {
       }
       const base = "/config/apps/http/servers/main/routes";
       if (req.method === "GET" && req.url === base) return send(200, routes);
+      if (req.method === "GET" && req.url === "/config/apps/http/servers") return send(200, { main: {} });
       if (req.method === "PUT" && req.url === `${base}/0`) {
         routes.unshift(JSON.parse(body) as Record<string, unknown>);
         return send(200);
@@ -177,6 +178,41 @@ describe("CaddyAdmin", () => {
   it("explains how to start Caddy when the admin API is down", async () => {
     const caddy = new CaddyAdmin(cfg({ TC_CADDY_ADMIN: "http://127.0.0.1:1" }));
     await expect(caddy.routeIds()).rejects.toThrow(/caddy run --config deploy\/Caddyfile.host/);
+  });
+});
+
+describe("a port per app", () => {
+  const byPort = (host: string) => new CaddyAdmin(cfg({ TC_NETWORK_HOST: host, TC_APP_ADDRESSES: "port" }));
+  const app = { name: "game", previewPort: 41000, livePort: 41001, publicPreviewPort: 9001, publicLivePort: 9000 };
+
+  it("gives each side a server of its own that keeps our cookies out", () => {
+    const servers = byPort("box.lan").appServers(app) as Record<string, { listen: string[]; tls_connection_policies: object[] }>;
+    expect(Object.fromEntries(Object.entries(servers).map(([id, s]) => [id, s.listen]))).toEqual({
+      "tc-app-game-live": [":9000"],
+      "tc-app-game-preview": [":9001"],
+    });
+    expect(servers["tc-app-game-live"]!.tls_connection_policies).toEqual([{}]);
+    const json = JSON.stringify(servers["tc-app-game-live"]);
+    expect(json).toContain('"deferred":true');
+    expect(json).toContain('"dial":"127.0.0.1:41001"');
+  });
+
+  it("names the certificate for an address, which browsers send no name to", () => {
+    const server = byPort("192.168.1.20").appServers(app)["tc-app-game-live"];
+    expect(server).toMatchObject({ tls_connection_policies: [{ default_sni: "192.168.1.20" }] });
+  });
+
+  it("has no server for an app without ports", () => {
+    expect(byPort("box.lan").appServers({ name: "game", previewPort: 1, livePort: 2 })).toEqual({});
+  });
+
+  it.each(["box.lan", "192.168.1.20"])("has a Caddyfile with only the manager on %s, and no saved config", (host) => {
+    const text = renderHostCaddyfile(cfg({ TC_NETWORK_HOST: host, TC_APP_ADDRESSES: "port" }));
+    expect(text).toContain(`https://${host}:8443 {`);
+    expect(text).not.toContain("*.");
+    expect(text).toContain("persist_config off");
+    expect(text).toContain(`@site host ${host}\n`);
+    expect(text.includes(`default_sni ${host}`)).toBe(host === "192.168.1.20");
   });
 });
 

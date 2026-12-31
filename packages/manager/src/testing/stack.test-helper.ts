@@ -56,6 +56,12 @@ export function testPortRange(): string {
   return `${block}-${block + 99}`;
 }
 
+/** Public app ports for this test file, with `appAddresses = "port"`. */
+export function testAppPortRange(): string {
+  const block = 30000 + (slot % 27) * 100;
+  return `${block}-${block + 99}`;
+}
+
 export async function waitFor(what: string, fn: () => Promise<boolean> | boolean, timeoutMs = 30_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
