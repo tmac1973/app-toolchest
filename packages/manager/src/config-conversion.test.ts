@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { convertConfig, setOutside, withNetworkHost } from "./config-conversion.js";
+import { convertConfig, setOutside, withNetworkHost, withSetting } from "./config-conversion.js";
 
 describe("convertConfig", () => {
   it("leaves a config without the old settings alone", () => {
@@ -86,4 +86,9 @@ it("setOutside looks at the environment and at what systemd reports", () => {
     TC_APP_DOMAIN: "the environment of the systemd unit",
     TC_PUBLIC_URL: "the environment of the systemd unit",
   });
+});
+
+it("sets another setting, or replaces it", () => {
+  expect(withSetting('networkHost = "a.lan"', "appAddresses", "port")).toBe('networkHost = "a.lan"\nappAddresses = "port"\n');
+  expect(withSetting('appAddresses = "port" # mine\n', "appAddresses", "subdomain")).toBe('appAddresses = "subdomain" # mine\n');
 });

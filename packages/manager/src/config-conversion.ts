@@ -29,12 +29,17 @@ function without(text: string, key: string): string {
   return text.replace(new RegExp(String.raw`${assignment(key)}.*(?:\r?\n|$)`, "m"), "");
 }
 
+/** `text` with the text setting `key` set to `value`. */
+export function withSetting(text: string, key: string, value: string): string {
+  const line = `${key} = ${JSON.stringify(value)}`;
+  const old = new RegExp(String.raw`${assignment(key)}[ \t]*(?:"[^"\n]*"|'[^'\n]*')`, "m");
+  if (old.test(text)) return text.replace(old, () => line);
+  return `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}${line}\n`;
+}
+
 /** `text` with `networkHost` set to `host`. */
 export function withNetworkHost(text: string, host: string): string {
-  const line = `networkHost = ${JSON.stringify(host)}`;
-  const value = new RegExp(String.raw`${assignment("networkHost")}[ \t]*(?:"[^"\n]*"|'[^'\n]*')`, "m");
-  if (value.test(text)) return text.replace(value, () => line);
-  return `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}${line}\n`;
+  return withSetting(text, "networkHost", host);
 }
 
 /**

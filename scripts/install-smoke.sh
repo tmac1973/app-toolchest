@@ -3,10 +3,12 @@
 # through Caddy, restart it, run scripts/uninstall.sh, and check that nothing
 # but the data directory is left. CI runs this on a clean machine.
 #
-#   scripts/install-smoke.sh [--name NAME --config FILE] [--network HOST]
+#   scripts/install-smoke.sh [--name NAME --config FILE] [--network HOST [--ports]]
 #
 #   --network HOST  Install in network mode. HOST and check.HOST have to
 #                   resolve to this machine, for example through /etc/hosts.
+#   --ports         A port per app. HOST alone has to lead here, and may be an
+#                   address of this machine.
 #
 # It refuses to run where App Toolchest is or was installed. To try it on such
 # a machine, give it a name and a config file of its own, with a dataDir that
@@ -16,11 +18,13 @@ set -euo pipefail
 NAME=app-toolchest
 CONFIG_FILE=
 NETWORK_HOST=
+PORTS_MODE=
 while [ $# -gt 0 ]; do
   case "$1" in
     --name) NAME="$2"; shift 2 ;;
     --config) CONFIG_FILE="$(realpath -m "$2")"; shift 2 ;;
     --network) NETWORK_HOST="${2:?--network needs a host name}"; shift 2 ;;
+    --ports) PORTS_MODE=1; shift ;;
     -h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
@@ -54,7 +58,9 @@ fi
 options=(--name "$NAME")
 [ -z "$CONFIG_FILE" ] || options+=(--config "$CONFIG_FILE")
 if [ -n "$NETWORK_HOST" ]; then
-  for host in "$NETWORK_HOST" "check.$NETWORK_HOST"; do
+  names=("$NETWORK_HOST")
+  [ -n "$PORTS_MODE" ] || names+=("check.$NETWORK_HOST")
+  for host in "${names[@]}"; do
     getent hosts "$host" >/dev/null || fail "$host does not resolve. Add it to /etc/hosts for this test."
   done
 fi
@@ -78,7 +84,7 @@ trap finish EXIT
 
 step "Installing"
 INSTALLED=1
-"$INSTALL_DIR/scripts/install.sh" "${options[@]}" ${NETWORK_HOST:+--network "$NETWORK_HOST"}
+"$INSTALL_DIR/scripts/install.sh" "${options[@]}" ${NETWORK_HOST:+--network "$NETWORK_HOST"} ${PORTS_MODE:+--ports}
 
 # Not through pnpm, which prints lines of its own on GitHub Actions.
 helper() {
@@ -94,6 +100,7 @@ PORTS=("$(port_of "$(cfg listen)")" "$(cfg caddyPort)" "$(port_of "$(cfg caddyAd
 CURL=(curl -fsS)
 if [ -n "$NETWORK_HOST" ]; then
   [ "$(cfg networkHost)" = "$NETWORK_HOST" ] || fail "The config file says networkHost is $(cfg networkHost)."
+  [ "$(cfg appAddresses)" = "$([ -n "$PORTS_MODE" ] && echo port || echo subdomain)" ] || fail "The config file says appAddresses is $(cfg appAddresses)."
   PORTS+=("$(cfg httpsPort)")
   CURL+=(--cacert "$CA_FILE")
 fi

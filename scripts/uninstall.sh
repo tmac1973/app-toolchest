@@ -37,6 +37,8 @@ if [ -d "$INSTALL_DIR/node_modules" ]; then
 fi
 
 echo "==> Stopping and removing the units"
+# Before anything goes: whether ports were opened for other devices, which only root can close.
+NETWORKED="$([ -n "$DATA_DIR" ] && grep -sc '^# Host Caddy for App Toolchest in network mode' "$DATA_DIR/Caddyfile" || true)"
 systemctl --user disable --now "$NAME.service" "$NAME-caddy.service" 2>/dev/null || true
 rm -f -- "${UNIT_DIR:?}/${NAME:?}.service" "${UNIT_DIR:?}/${NAME:?}-caddy.service"
 systemctl --user daemon-reload
@@ -63,4 +65,7 @@ if [ "$PURGE" = 1 ]; then
 else
   echo "==> Kept app data${DATA_DIR:+ in $DATA_DIR}. App containers keep running until stopped or the host reboots."
   echo "    Run scripts/install.sh again to bring everything back, or add --purge to delete it."
+fi
+if [ "${NETWORKED:-0}" != 0 ]; then
+  echo "    Ports you opened in the firewall for App Toolchest stay open until you close them."
 fi
